@@ -19,6 +19,38 @@ struct FixtureProvider: GenerationProvider {
     }
 }
 
+@Test func pausedSessionPublishesSourceRecoveryAndAcceptsTypedQuestions() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let coordinator = SessionCoordinator(store: try SessionStore(directory: directory))
+    let id = try await coordinator.begin(.init(profileName: "Capture recovery", configuration: "{}", consent: true,
+                                               automatic: false, manualOnly: false, provider: "fixture", model: "fixture"),
+                                         provider: FixtureProvider()) { input in
+        PreparedGeneration(request: GenerationRequest(id: input.generationId, model: "fixture", instructions: [],
+                                                       input: [.text(input.question)], contextLimit: 8192, maxOutputTokens: 100))
+    }
+    try await coordinator.transition(.active, sessionId: id)
+    try await coordinator.transition(.paused, sessionId: id)
+    await coordinator.receive(.health(.remote, .unavailable, code: "source_missing"), sessionId: id)
+    await coordinator.receive(.health(.local, .ready, code: nil), sessionId: id)
+    let stray = TranscriptSegment(id: UUID(), turnId: nil, source: .local, sourceEpoch: UUID(),
+                                  startMs: 0, endMs: 20, text: "Audio received while paused")
+    await coordinator.receive(.final(stray), sessionId: id)
+    let status = try #require(await coordinator.status())
+    #expect(status.state == .paused)
+    #expect(status.sources == ["remote": .unavailable, "local": .ready])
+    #expect(try await coordinator.transcript(sessionId: id, before: nil).segments.isEmpty)
+    let replay = try await coordinator.subscribe(sessionId: id, afterSeq: 3).initial
+    #expect(replay.map(\.type) == ["source.health", "source.health"])
+    #expect(replay.first?.payload == .object(["source": .string("remote"), "health": .string("unavailable"),
+                                             "code": .string("source_missing")]))
+    await coordinator.receive(.health(.remote, .unavailable, code: "capture_disabled"), sessionId: id)
+    #expect(await coordinator.status()?.sources == ["local": .ready])
+    let request = try await coordinator.ask(.init(text: "Can I keep using typed questions?"), sessionId: id)
+    let generation = try #require(request.generationId)
+    try await waitUntil { try await coordinator.answers(sessionId: id).contains { $0.id == generation && $0.state == .completed } }
+}
+
 @Test func commandReceiptAndHistoryRecovery() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }

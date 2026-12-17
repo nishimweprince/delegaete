@@ -14,6 +14,7 @@ struct MainView: View {
     @ViewState private var deleteSession = false
     @ViewState private var deleteProfile = false
     @ViewState private var resetTrust = false
+    @ViewState private var audioRecoveryPresented = false
     @ViewState private var profileFilter = ""
     @ViewState private var historyRange = "All dates"
 
@@ -23,8 +24,10 @@ struct MainView: View {
                 Text("Delegaete").font(.title2.bold())
                 Spacer()
                 if let state = model.status?.state {
-                    let recording = !model.storageUnavailable && state == .active && model.status?.manualOnly == false
-                    let label = model.storageUnavailable ? "Storage unavailable" : recording ? "Capture active" : state.rawValue.capitalized
+                    let captureSession = state == .active && model.status?.manualOnly == false
+                    let recording = !model.storageUnavailable && captureSession && !model.capturingSources.isEmpty
+                    let label = model.storageUnavailable ? "Storage unavailable" : captureSession ?
+                        (recording ? "Capture active" : "Capture stopped") : state.rawValue.capitalized
                     Label(label, systemImage: recording ? "record.circle.fill" : "circle")
                         .foregroundStyle(recording ? .red : .secondary)
                     Button("Stop Session", role: .destructive) { Task { await model.end() } }
@@ -39,6 +42,14 @@ struct MainView: View {
             }.padding(.horizontal, 14).padding(.bottom, 12)
         }
         .sheet(isPresented: $model.pairingPresented) { pairing }
+        .sheet(isPresented: $audioRecoveryPresented) {
+            VStack(alignment: .leading, spacing: 12) {
+                Form { audioSettings }.formStyle(.grouped)
+                Text("Select the sources to use when you resume. You can keep the session paused and type questions without recording.")
+                    .foregroundStyle(.secondary)
+                Button("Done") { audioRecoveryPresented = false }.keyboardShortcut(.defaultAction)
+            }.padding().frame(minWidth: 480, minHeight: 420)
+        }
         .alert("Delegaete", isPresented: Binding(get: { model.errorText != nil },
                                                   set: { if !$0 { model.errorText = nil } })) {
             Button("OK") { model.errorText = nil }
@@ -162,6 +173,21 @@ struct MainView: View {
         }
     }
 
+    private func captureIssue(for source: AudioSource) -> String? {
+        switch model.sourceHealthCodes[source] {
+        case "capture_disabled": return nil
+        case "microphone_permission", "microphone_permission_revoked":
+            return "Microphone access is unavailable. Grant it in System Settings, then pause and resume capture."
+        case "screen_permission", "screen_permission_revoked":
+            return "Call audio access is unavailable. Grant Screen & System Audio Recording access, then pause and resume capture."
+        case "select_call_app", "source_missing", "call_application_closed":
+            return "Call audio is unavailable. Pause, open Audio Sources, and select the call app and display before resuming."
+        default:
+            let name = source == .local ? "Microphone" : "Call audio"
+            return "\(name) stopped. Pause and open Audio Sources to check your selection before resuming."
+        }
+    }
+
     private func keyEntry(speech: Bool) -> some View {
         HStack {
             SecureField(speech ? "Deepgram key" : "Provider key", text: speech ? $cloudKey : $providerKey)
@@ -183,16 +209,30 @@ struct MainView: View {
                         Gauge(value: Double(min(1, (model.levels[source] ?? 0) * 4))) {
                             Text(source == .local ? "Microphone" : "Call")
                         } currentValueLabel: {
-                            Text(session.sources[source.rawValue]?.rawValue ?? "off")
+                            Text(model.sourceHealthCodes[source] == "capture_disabled" ? "off" :
+                                session.sources[source.rawValue]?.rawValue ?? "off")
                         }.gaugeStyle(.linearCapacity)
                     }
                     Spacer()
-                    if session.state == .paused { Button("Resume") { Task { await model.resume() } } }
+                    if session.state == .paused {
+                        if !session.manualOnly {
+                            Button("Audio Sources…") { audioRecoveryPresented = true }.disabled(model.busy)
+                        }
+                        Button("Resume") { Task { await model.resume() } }
+                            .disabled(model.busy || (!session.manualOnly && !model.useMicrophone && !model.useRemote))
+                    }
                     else { Button("Pause") { Task { await model.pause() } }.disabled(session.state != .active) }
                     Toggle("Automatic answers", isOn: Binding(get: { session.autoEnabled },
                                                               set: { enabled in Task { await model.toggleAutomatic(enabled) } }))
                         .disabled(session.manualOnly || session.state != .active)
                 }.disabled(model.storageUnavailable)
+                if !session.manualOnly {
+                    ForEach(AudioSource.allCases, id: \.self) { source in
+                        if session.sources[source.rawValue] == .unavailable, let issue = captureIssue(for: source) {
+                            Label(issue, systemImage: "exclamationmark.triangle").font(.callout)
+                        }
+                    }
+                }
                 HSplitView {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 12) {

@@ -67,6 +67,33 @@ private let cloudSpeechConfig = TranscriberConfiguration(model: "nova-3")
     }
 }
 
+@Test(.timeLimit(.minutes(1))) func losingOneCaptureSourceLeavesTheOtherTrackRunning() async throws {
+    let local = SpeechFixture()
+    let speech = LiveTranscription(mode: .local, local: local, cloud: nil)
+    try await speech.prepare(local: localSpeechConfig, cloud: cloudSpeechConfig)
+    let capture = UUID()
+    try await speech.push(speechFrame(.remote, capture: capture))
+    try await speech.push(speechFrame(.local, capture: capture))
+    await speech.loseSource(.remote, reason: "call_application_closed")
+    await speech.loseSource(.remote, reason: "duplicate_capture_callback")
+    try await speech.push(speechFrame(.remote, capture: capture, index: 1))
+    try await speech.push(speechFrame(.local, capture: capture, index: 1))
+    #expect(await local.frames.map(\.source) == [.remote, .local, .local])
+    await speech.finish()
+
+    var statuses: [String] = []
+    var gapCount = 0
+    for await update in speech.updates {
+        switch update {
+        case .health(.remote, .unavailable, let reason): statuses.append(reason ?? "")
+        case .gap(.remote, _, _, _): gapCount += 1
+        default: break
+        }
+    }
+    #expect(statuses == ["call_application_closed"])
+    #expect(gapCount == 1)
+}
+
 @Test(.timeLimit(.minutes(1))) func hybridDisconnectChangesOnlyTheAffectedTrack() async throws {
     let local = SpeechFixture()
     let cloud = SpeechFixture()

@@ -47,9 +47,13 @@ export function project(state: Activity, event: WireMessage): Activity | null {
   switch (event.type) {
     case "session.state":
       return { ...state, status: event.payload, partials: event.payload.state === "active" ? state.partials : [] };
-    case "source.health":
+    case "source.health": {
       if (!state.status) return null;
-      return { ...state, status: { ...state.status, sources: { ...state.status.sources, [event.payload.source]: event.payload.health } } };
+      const sources = { ...state.status.sources };
+      if (event.payload.code === "capture_disabled") delete sources[event.payload.source];
+      else sources[event.payload.source] = event.payload.health;
+      return { ...state, status: { ...state.status, sources } };
+    }
     case "transcript.partial": {
       if (state.finals.some(({ id }) => id === event.payload.id)) return state;
       const previous = state.partials.find(({ id }) => id === event.payload.id);

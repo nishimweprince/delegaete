@@ -83,6 +83,8 @@ final class AppModel {
     var status: SessionStatus?
     private(set) var storageUnavailable = false
     var levels: [AudioSource: Float] = [:]
+    private(set) var capturingSources: Set<AudioSource> = []
+    private(set) var sourceHealthCodes: [AudioSource: String] = [:]
     var segments: [VisibleSegment] = []
     var answers: [GenerationResult] = []
     var activeAnswer: VisibleAnswer?
@@ -132,6 +134,7 @@ final class AppModel {
     @ObservationIgnored private var speech: LiveTranscription?
     @ObservationIgnored private var originHostSeconds: Double = 0
     @ObservationIgnored private var pauseStart: Int64?
+    @ObservationIgnored private var pausedSources: Set<AudioSource> = []
     @ObservationIgnored private var captureEpoch: UUID?
     @ObservationIgnored private var captureAdmission = UUID()
     @ObservationIgnored private var pinned: EffectiveProfile?
@@ -436,6 +439,7 @@ final class AppModel {
             try await coordinator.transition(.paused, sessionId: id)
             status = await coordinator.status()
             pauseStart = sessionOffset()
+            pausedSources = capturingSources
             await stopCapture()
         } catch {
             await stopCapture()
@@ -453,13 +457,7 @@ final class AppModel {
             if !status.manualOnly {
                 let speech = try await buildSpeech(pinned)
                 guard captureAdmission == admission else { throw captureSuspended }
-                try await beginCapture(id: status.id, transcriber: speech)
-                if let start = pauseStart {
-                    for source in [AudioSource.local, .remote] where source == .local ? useMicrophone : useRemote {
-                        try await coordinator.recordGap(source, startMs: start, endMs: sessionOffset(), reason: "capture_paused",
-                                                        sessionId: status.id)
-                    }
-                }
+                try await beginCapture(id: status.id, transcriber: speech, pausedSince: pauseStart)
             }
             guard captureAdmission == admission else { throw captureSuspended }
             try await coordinator.transition(.active, sessionId: status.id)
@@ -761,7 +759,7 @@ final class AppModel {
         return speech
     }
 
-    private func beginCapture(id: UUID, transcriber: LiveTranscription) async throws {
+    private func beginCapture(id: UUID, transcriber: LiveTranscription, pausedSince: Int64? = nil) async throws {
         guard let coordinator else { return }
         refreshPermissionsAndInterfaces()
         let epoch = UUID()
@@ -773,12 +771,16 @@ final class AppModel {
         var sources: [AudioSource: AsyncStream<CaptureEvent>] = [:]
         if useMicrophone {
             do { sources[.local] = try capture.startLocal(deviceID: microphoneID, sessionHostSeconds: originHostSeconds) }
-            catch { await coordinator.receive(.health(.local, .unavailable, code: "microphone_unavailable"), sessionId: id) }
+            catch {
+                await coordinator.receive(.health(.local, .unavailable, code: (error as? ServiceError)?.code ?? "microphone_unavailable"), sessionId: id)
+            }
         }
         if useRemote, let callBundleID, let displayID {
             do { sources[.remote] = try await capture.startRemote(applicationID: callBundleID, displayID: displayID,
                                                                  sessionHostSeconds: originHostSeconds) }
-            catch { await coordinator.receive(.health(.remote, .unavailable, code: "remote_unavailable"), sessionId: id) }
+            catch {
+                await coordinator.receive(.health(.remote, .unavailable, code: (error as? ServiceError)?.code ?? "remote_unavailable"), sessionId: id)
+            }
         } else if useRemote {
             await coordinator.receive(.health(.remote, .unavailable, code: "select_call_app"), sessionId: id)
         }
@@ -787,20 +789,35 @@ final class AppModel {
             await stopCapture()
             throw ServiceError("capture_unavailable", "Authorize and select a working audio source or confirm manual-only mode.")
         }
+        for source in AudioSource.allCases where source == .local ? !useMicrophone : !useRemote {
+            await coordinator.receive(.health(source, .unavailable, code: "capture_disabled"), sessionId: id)
+        }
+        guard captureEpoch == epoch else { throw captureSuspended }
+        capturingSources = Set(sources.keys)
         for (source, events) in sources {
-            captureTasks.append(Task { [weak self] in
+            captureTasks.append(Task { [weak self, gapStart = pausedSources.contains(source) ? pausedSince : nil] in
+                var firstFrameGap = gapStart
                 for await event in events {
-                    guard let self, captureEpoch == epoch else { return }
+                    guard let self, captureEpoch == epoch, capturingSources.contains(source) else { return }
                     switch event {
-                    case .frame(let frame): await transcriber.push(frame)
+                    case .frame(let frame):
+                        if let start = firstFrameGap {
+                            firstFrameGap = nil
+                            do {
+                                try await coordinator.recordGap(source, startMs: start, endMs: max(start, frame.startMs),
+                                                                reason: "capture_paused", sessionId: id)
+                            } catch { await storageFailed(); return }
+                            guard captureEpoch == epoch, capturingSources.contains(source) else { return }
+                        }
+                        await transcriber.push(frame)
                     case .level(_, let value): levels[source] = value
                     case .gap(_, let start, let end, let reason):
                         do { try await coordinator.recordGap(source, startMs: start, endMs: end, reason: reason, sessionId: id) }
                         catch { await storageFailed() }
                     case .health(_, let health, let code):
                         if health == .unavailable {
-                            levels[source] = nil
-                            await transcriber.loseSource(source, reason: code ?? "capture_unavailable")
+                            await loseCapture(source, epoch: epoch, transcriber: transcriber, reason: code ?? "capture_unavailable")
+                            return
                         } else {
                             await coordinator.receive(.health(source, health, code: code), sessionId: id)
                         }
@@ -808,37 +825,42 @@ final class AppModel {
                 }
             })
         }
-        let activeSources = Set(sources.keys)
         let application = callBundleID
         permissionTask = Task { [weak self] in
-            var remaining = activeSources
-            while !remaining.isEmpty {
+            while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
-                guard !Task.isCancelled, let self, captureEpoch == epoch else { return }
-                if remaining.contains(.local), CaptureSources.microphonePermission != .authorized {
-                    remaining.remove(.local)
+                guard !Task.isCancelled, let self, captureEpoch == epoch, !capturingSources.isEmpty else { return }
+                if capturingSources.contains(.local), CaptureSources.microphonePermission != .authorized {
                     microphonePermission = false
-                    capture.stopLocal()
-                    await transcriber.loseSource(.local, reason: "microphone_permission_revoked")
-                    levels[.local] = nil
+                    await loseCapture(.local, epoch: epoch, transcriber: transcriber, reason: "microphone_permission_revoked")
                 }
-                if remaining.contains(.remote) {
+                if captureEpoch == epoch, capturingSources.contains(.remote) {
                     let allowed = CaptureSources.screenAuthorized
                     let running = application.map { !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty } ?? false
                     if !allowed || !running {
-                        remaining.remove(.remote)
                         screenPermission = allowed
-                        await capture.stopRemote()
-                        await transcriber.loseSource(.remote, reason: allowed ? "call_application_closed" : "screen_permission_revoked")
-                        levels[.remote] = nil
+                        await loseCapture(.remote, epoch: epoch, transcriber: transcriber,
+                                          reason: allowed ? "call_application_closed" : "screen_permission_revoked")
                     }
                 }
             }
         }
     }
 
+    private func loseCapture(_ source: AudioSource, epoch: UUID, transcriber: LiveTranscription, reason: String) async {
+        guard captureEpoch == epoch, capturingSources.remove(source) != nil else { return }
+        levels[source] = nil
+        switch source {
+        case .local: capture.stopLocal()
+        case .remote: await capture.stopRemote()
+        }
+        guard captureEpoch == epoch else { return }
+        await transcriber.loseSource(source, reason: reason)
+    }
+
     private func stopCapture() async {
         captureEpoch = nil
+        capturingSources.removeAll()
         permissionTask?.cancel()
         permissionTask = nil
         for task in captureTasks { task.cancel() }
@@ -917,7 +939,7 @@ final class AppModel {
             let partials: [Transcript]?
             let gaps: [AudioGap]?
         }
-        struct Health: Decodable { let source: AudioSource; let health: SourceHealth }
+        struct Health: Decodable { let source: AudioSource; let health: SourceHealth; let code: String? }
         switch event.type {
         case "session.snapshot":
             if let snapshot = try? event.payload.decode(Snapshot.self) {
@@ -929,11 +951,13 @@ final class AppModel {
         case "session.state":
             if let next = try? event.payload.decode(SessionStatus.self), next.state != .ended { status = next }
         case "source.health":
-            if let update = try? event.payload.decode(Health.self) {
+            if status?.id == event.sessionId, let update = try? event.payload.decode(Health.self) {
+                sourceHealthCodes[update.source] = update.code
+                if update.health == .unavailable { levels[update.source] = nil }
                 Task { [weak self] in
                     guard let self, self.status?.id == event.sessionId else { return }
-                    self.status = await self.coordinator?.status()
-                    if update.health == .unavailable { self.levels[update.source] = nil }
+                    let latest = await self.coordinator?.status()
+                    if self.status?.id == event.sessionId, latest?.id == event.sessionId { self.status = latest }
                 }
             }
         case "transcript.partial", "transcript.final":
@@ -969,6 +993,9 @@ final class AppModel {
 
     private func resetLiveView() {
         levels = [:]
+        sourceHealthCodes = [:]
+        pauseStart = nil
+        pausedSources = []
         segments = []
         answers = []
         activeAnswer = nil

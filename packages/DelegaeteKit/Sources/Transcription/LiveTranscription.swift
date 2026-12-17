@@ -97,7 +97,7 @@ public actor LiveTranscription {
     }
 
     public func loseSource(_ source: AudioSource, reason: String) async {
-        unavailableSources.insert(source)
+        guard !stopped, unavailableSources.insert(source).inserted else { return }
         if let track = tracks.removeValue(forKey: source) {
             let start = track.gapStart ?? track.lastFinal ?? max(0, (track.expectedSample ?? 0) / 16 - 20)
             let end = (track.expectedSample ?? 0) / 16

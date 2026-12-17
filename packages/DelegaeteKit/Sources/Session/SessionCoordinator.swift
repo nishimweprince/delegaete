@@ -271,9 +271,13 @@ public actor SessionCoordinator {
     }
 
     public func receive(_ update: TranscriptionUpdate, sessionId: UUID) {
-        guard !storageUnavailable, let session = live, session.id == sessionId,
-              [.starting, .active, .ending].contains(session.state) else { return }
+        guard !storageUnavailable, let session = live, session.id == sessionId else { return }
         do {
+            if case .health(let source, let health, let code) = update {
+                try updateHealth(source, health, code: code, sessionId: sessionId)
+                return
+            }
+            guard [.starting, .active, .ending].contains(session.state) else { return }
             switch update {
             case .partial(let segment, let revision):
                 guard (partials[segment.id]?.revision ?? -1) < revision else { return }
@@ -306,8 +310,8 @@ public actor SessionCoordinator {
                 } else {
                     try closeTurn(complete: assembler.hasPending, allowAutomatic: session.state == .active)
                 }
-            case .health(let source, let health, let code):
-                try updateHealth(source, health, code: code, sessionId: sessionId)
+            case .health:
+                break
             }
         } catch {
             reportPersistenceProblem(sessionID: sessionId)
@@ -529,7 +533,7 @@ public actor SessionCoordinator {
 
     private func updateHealth(_ source: AudioSource, _ health: SourceHealth, code: String?, sessionId: UUID) throws {
         guard var session = live, session.id == sessionId else { return }
-        session.health[source.rawValue] = health
+        session.health[source.rawValue] = code == "capture_disabled" ? nil : health
         let event = try store.database.write { db in
             try SessionStore.appendEvent(db, sessionId: sessionId, type: "source.health", payload: .object([
                 "source": .string(source.rawValue), "health": .string(health.rawValue), "code": code.map(JSONValue.string) ?? .null,

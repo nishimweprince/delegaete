@@ -38,6 +38,17 @@ test("a gap in durable sequence requires a canonical snapshot", () => {
   assert.equal(project(final, fixture[2]), final);
 });
 
+test("turning off one capture source preserves the other source status", () => {
+  const snapshot = fixture[1];
+  assert.equal(snapshot.type, "session.snapshot");
+  if (snapshot.type !== "session.snapshot") throw new Error("Missing snapshot fixture");
+  const initial = project(emptyActivity, { ...snapshot, payload: { ...snapshot.payload,
+    status: { ...snapshot.payload.status, sources: { local: "ready", remote: "unavailable" } } } })!;
+  const update = { v: 1, type: "source.health", sessionId: snapshot.sessionId, seq: snapshot.seq + 1,
+    payload: { source: "remote", health: "unavailable", code: "capture_disabled" } } as const;
+  assert.deepEqual(project(initial, update)?.status?.sources, { local: "ready" });
+});
+
 test("a persisted audio gap keeps its identity after a canonical resync", () => {
   const snapshot = fixture[1];
   assert.equal(snapshot.type, "session.snapshot");
