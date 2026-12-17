@@ -13,3 +13,4 @@ xcuserdata/
 *.p8
 __pycache__/
 *.provisionprofile
+/.agents/
