@@ -62,6 +62,7 @@ final class AppModel {
     var modelList: [String] = []
     var selectedModelOverride = ""
     var status: SessionStatus?
+    private(set) var storageUnavailable = false
     var levels: [AudioSource: Float] = [:]
     var segments: [VisibleSegment] = []
     var answers: [GenerationResult] = []
@@ -116,7 +117,7 @@ final class AppModel {
     private static let deepgramKey = UUID(uuid: (0x10, 0, 0, 0, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 2))
 
     var canCaptureSnapshot: Bool {
-        status?.state == .active && status?.manualOnly == false && consent && displayID != nil && screenPermission
+        !storageUnavailable && status?.state == .active && status?.manualOnly == false && consent && displayID != nil && screenPermission
     }
 
     var supportsImages: Bool { (pinned ?? effective)?.configuration.llm.supportsImages ?? false }
@@ -397,7 +398,7 @@ final class AppModel {
     }
 
     func resume() async {
-        guard !busy, status?.state == .paused, let status, let coordinator, let pinned else { return }
+        guard !busy, !storageUnavailable, status?.state == .paused, let status, let coordinator, let pinned else { return }
         let admission = captureAdmission
         busy = true
         defer { busy = false }
@@ -440,6 +441,7 @@ final class AppModel {
             try await coordinator.transition(.ended, sessionId: id)
             await listener.pairing.setSession(nil)
             status = nil
+            storageUnavailable = false
             eventTask?.cancel()
             consent = false
             automatic = false
@@ -454,6 +456,8 @@ final class AppModel {
     }
 
     private func storageFailed() async {
+        guard !storageUnavailable, status != nil else { return }
+        storageUnavailable = true
         await stopCapture()
         await listener.pairing.setSession(nil)
         errorText = "Capture stopped because the Mac could not write the session. Free storage, then use Stop Session."
@@ -485,7 +489,7 @@ final class AppModel {
 
     @discardableResult
     func ask(_ input: AskInput) async -> Bool {
-        guard let id = status?.id, let coordinator, let attachmentStore else { return false }
+        guard !storageUnavailable, let id = status?.id, let coordinator, let attachmentStore else { return false }
         do {
             let chosen = attachmentCards.filter(\.selected)
             guard chosen.count <= 4 else { throw ServiceError("attachment_limit", "Select up to four screenshots.") }
@@ -498,6 +502,7 @@ final class AppModel {
             for i in attachmentCards.indices { attachmentCards[i].selected = false }
             return true
         } catch {
+            await coordinator.noteStorageFailure(error, sessionId: id)
             report(error)
             return false
         }
@@ -510,7 +515,7 @@ final class AppModel {
     }
 
     func captureSnapshot() async {
-        guard canCaptureSnapshot, let displayID, let id = status?.id, let attachmentStore else { return }
+        guard canCaptureSnapshot, let displayID, let id = status?.id, let attachmentStore, let coordinator else { return }
         do {
             let review = try await screenshot.capture(displayID: displayID)
             guard status?.id == id, canCaptureSnapshot else { return }
@@ -518,6 +523,7 @@ final class AppModel {
             attachmentCards.append(AttachmentCard(id: record.id, preview: review.preview, ocr: review.ocr,
                                                   reduced: review.reducedForSize, selected: false, ocrOnly: !supportsImages))
         } catch {
+            await coordinator.noteStorageFailure(error, sessionId: id)
             if error as? ScreenshotError == .displayUnavailable {
                 await refreshCaptureChoices()
                 report(ServiceError("display_missing", "Reselect an available display."))

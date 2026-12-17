@@ -157,6 +157,7 @@ public actor SessionCoordinator {
     private let store: SessionStore
     private var live: LiveSession?
     private var active: ActiveGeneration?
+    private var storageUnavailable = false
     private var pending: PendingTurn?
     private var timing: [UUID: (started: ContinuousClock.Instant, sample: GenerationTimings)] = [:]
     private var timingOrder: [UUID] = []
@@ -190,6 +191,7 @@ public actor SessionCoordinator {
                                                 payload: .encode(Self.status(session)))
         }
         live = session
+        storageUnavailable = false
         timing.removeAll(keepingCapacity: true)
         timingOrder.removeAll(keepingCapacity: true)
         publish(event)
@@ -200,6 +202,7 @@ public actor SessionCoordinator {
         guard var session = live, session.id == sessionId, session.state.permits(next) else {
             throw ServiceError("session_transition", "That session transition is unavailable.")
         }
+        if storageUnavailable, next != .ending, next != .ended { throw unavailableStorage }
         if [.paused, .ending].contains(next) {
             pending = nil
             if let activeID = active?.id { _ = try finish(activeID, state: .cancelled) }
@@ -245,6 +248,7 @@ public actor SessionCoordinator {
 
     public func setAutomation(_ enabled: Bool, sessionId: UUID, command: CommandContext? = nil) throws -> CommandResult {
         guard var session = live, session.id == sessionId else { throw noSession }
+        guard !storageUnavailable else { throw unavailableStorage }
         if enabled, command != nil { throw ServiceError("forbidden", "Automatic mode can only be enabled from the Mac.") }
         if enabled, session.config.manualOnly || session.provider == nil {
             throw ServiceError("automatic_unavailable", "Configure capture and a model before enabling automatic mode.")
@@ -267,7 +271,7 @@ public actor SessionCoordinator {
     }
 
     public func receive(_ update: TranscriptionUpdate, sessionId: UUID) {
-        guard let session = live, session.id == sessionId,
+        guard !storageUnavailable, let session = live, session.id == sessionId,
               [.starting, .active, .ending].contains(session.state) else { return }
         do {
             switch update {
@@ -312,23 +316,44 @@ public actor SessionCoordinator {
 
     public func recordGap(_ source: AudioSource, startMs: Int64, endMs: Int64, reason: String, sessionId: UUID) throws {
         guard live?.id == sessionId else { throw noSession }
-        if source == .remote { try closeTurn(complete: false, allowAutomatic: false) }
-        partials = partials.filter { $0.value.segment.source != source }
-        let event = try store.database.write { db in
-            let id = UUID().uuidString
-            try db.execute(sql: "INSERT INTO audio_gap VALUES(?,?,?,?,?,?)",
-                           arguments: [id, sessionId.uuidString, source.rawValue, startMs, endMs, reason])
-            return try SessionStore.appendEvent(db, sessionId: sessionId, type: "transcript.gap", payload: .object([
-                "id": .string(id), "source": .string(source.rawValue), "startMs": .integer(startMs),
-                "endMs": .integer(endMs), "reason": .string(reason),
-            ]))
+        guard !storageUnavailable else { throw unavailableStorage }
+        do {
+            if source == .remote { try closeTurn(complete: false, allowAutomatic: false) }
+            partials = partials.filter { $0.value.segment.source != source }
+            let event = try store.database.write { db in
+                let id = UUID().uuidString
+                try db.execute(sql: "INSERT INTO audio_gap VALUES(?,?,?,?,?,?)",
+                               arguments: [id, sessionId.uuidString, source.rawValue, startMs, endMs, reason])
+                return try SessionStore.appendEvent(db, sessionId: sessionId, type: "transcript.gap", payload: .object([
+                    "id": .string(id), "source": .string(source.rawValue), "startMs": .integer(startMs),
+                    "endMs": .integer(endMs), "reason": .string(reason),
+                ]))
+            }
+            publish(event)
+        } catch {
+            noteStorageFailure(error, sessionId: sessionId)
+            throw error
         }
-        publish(event)
     }
 
     public func ask(_ input: AskInput, sessionId: UUID, command: CommandContext? = nil,
                     attachments: [UUID] = []) throws -> CommandResult {
-        try request(input, trigger: .manual, sessionId: sessionId, command: command, attachments: attachments)
+        do {
+            return try request(input, trigger: .manual, sessionId: sessionId, command: command, attachments: attachments)
+        } catch {
+            noteStorageFailure(error, sessionId: sessionId)
+            throw error
+        }
+    }
+
+    public func noteStorageFailure(_ error: any Error, sessionId: UUID) {
+        if let code = (error as? DatabaseError)?.resultCode,
+           [ResultCode.SQLITE_FULL, .SQLITE_IOERR, .SQLITE_READONLY, .SQLITE_CANTOPEN, .SQLITE_CORRUPT].contains(code) {
+            reportPersistenceProblem(sessionID: sessionId)
+        } else if let cocoa = error as? CocoaError,
+                  [.fileWriteOutOfSpace, .fileWriteVolumeReadOnly, .fileWriteNoPermission].contains(cocoa.code) {
+            reportPersistenceProblem(sessionID: sessionId)
+        }
     }
 
     public func cancel(_ id: UUID, sessionId: UUID, command: CommandContext? = nil) throws -> CommandResult {
@@ -615,10 +640,21 @@ public actor SessionCoordinator {
         subscribers.removeValue(forKey: id)?.continuation.finish()
     }
 
+    private var unavailableStorage: ServiceError {
+        ServiceError("storage_unavailable", "Free storage, then use Stop Session.")
+    }
+
     private func reportPersistenceProblem(sessionID: UUID) {
+        guard live?.id == sessionID, !storageUnavailable else { return }
+        storageUnavailable = true
         active?.task?.cancel()
         active?.broadcast?.cancel()
         pending = nil
+        boundaryTask?.cancel()
+        boundaryTask = nil
+        expectedBoundary = nil
+        assembler = TurnAssembler()
+        partials.removeAll()
         let error: JSONValue = .object(["code": .string("storage_unavailable")])
         publish(SessionMessage(type: "session.error", sessionId: sessionID, payload: error))
         persistenceFailure()
@@ -629,6 +665,7 @@ private extension SessionCoordinator {
     func request(_ input: AskInput, trigger: GenerationTrigger, sessionId: UUID, command: CommandContext?,
                  attachments: [UUID]) throws -> CommandResult {
         guard let live, live.id == sessionId else { throw noSession }
+        guard !storageUnavailable else { throw unavailableStorage }
         let hash = try digest(.encode(input), operation: "ask.create")
         if let previous = try receipt(command, sessionID: sessionId, digest: hash) { return previous }
         let text = input.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -742,7 +779,7 @@ private extension SessionCoordinator {
     }
 
     func pin(_ prepared: PreparedGeneration, id: UUID, sessionId: UUID) throws -> Bool {
-        guard active?.id == id, live?.id == sessionId, prepared.request.id == id else { return false }
+        guard !storageUnavailable, active?.id == id, live?.id == sessionId, prepared.request.id == id else { return false }
         let provenance = try Self.json(prepared.provenance)
         try store.database.write { db in
             try db.execute(sql: "UPDATE generation SET provenance_json=? WHERE id=? AND session_id=?",
@@ -763,7 +800,7 @@ private extension SessionCoordinator {
     }
 
     func generationEvent(_ event: GenerationEvent, id: UUID, sessionId: UUID) -> Bool {
-        guard var item = active, item.id == id, live?.id == sessionId else { return false }
+        guard !storageUnavailable, var item = active, item.id == id, live?.id == sessionId else { return false }
         do {
             switch event {
             case .textDelta(let text), .refusal(let text):

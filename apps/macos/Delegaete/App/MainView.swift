@@ -23,9 +23,10 @@ struct MainView: View {
                 Text("Delegaete").font(.title2.bold())
                 Spacer()
                 if let state = model.status?.state {
-                    Label(state == .active && model.status?.manualOnly == false ? "Capture active" : state.rawValue.capitalized,
-                          systemImage: state == .active && model.status?.manualOnly == false ? "record.circle.fill" : "circle")
-                        .foregroundStyle(state == .active && model.status?.manualOnly == false ? .red : .secondary)
+                    let recording = !model.storageUnavailable && state == .active && model.status?.manualOnly == false
+                    let label = model.storageUnavailable ? "Storage unavailable" : recording ? "Capture active" : state.rawValue.capitalized
+                    Label(label, systemImage: recording ? "record.circle.fill" : "circle")
+                        .foregroundStyle(recording ? .red : .secondary)
                     Button("Stop Session", role: .destructive) { Task { await model.end() } }
                 }
                 Button("Pair a Phone") { model.pairingPresented = true }
@@ -176,7 +177,7 @@ struct MainView: View {
                     Toggle("Automatic answers", isOn: Binding(get: { session.autoEnabled },
                                                               set: { enabled in Task { await model.toggleAutomatic(enabled) } }))
                         .disabled(session.manualOnly || session.state != .active)
-                }
+                }.disabled(model.storageUnavailable)
                 HSplitView {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 12) {
@@ -189,6 +190,7 @@ struct MainView: View {
                                     if let turn = row.turnId {
                                         Button("Ask About Turn") { Task { await model.ask(AskInput(turnId: turn)) } }
                                             .buttonStyle(.link)
+                                            .disabled(model.storageUnavailable)
                                     }
                                 }
                             }
@@ -215,7 +217,7 @@ struct MainView: View {
                     if let last = model.lastAsk, model.activeAnswer == nil {
                         Button("Retry Last Ask") { Task { await model.ask(last) } }
                     }
-                }.disabled(session.state != .active && session.state != .paused)
+                }.disabled(model.storageUnavailable || (session.state != .active && session.state != .paused))
             } else {
                 ContentUnavailableView("No Live Session", systemImage: "waveform", description: Text("Choose a workspace and start a session in Prepare."))
             }

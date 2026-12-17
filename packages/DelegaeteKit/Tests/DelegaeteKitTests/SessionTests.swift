@@ -1,5 +1,6 @@
 import Domain
 import Foundation
+import GRDB
 import Generation
 import Persistence
 import Session
@@ -223,4 +224,51 @@ private func waitUntil(_ condition: () async throws -> Bool) async throws {
     #expect(answers.first(where: { $0.id == automatic })?.text == "")
     #expect(answers.first(where: { $0.id == manual })?.text == "Visible manual text")
     await provider.close()
+}
+
+@Test(.timeLimit(.minutes(1)))
+func diskFullStopsLiveWritesUntilExplicitSessionClose() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = try SessionStore(directory: directory)
+    let coordinator = SessionCoordinator(store: store)
+    let id = try await coordinator.begin(SessionStart(profileName: "Disk limit", configuration: "{}", consent: true,
+                                                       automatic: false, manualOnly: true, provider: "", model: ""))
+    try await coordinator.transition(.active, sessionId: id)
+    let feed = try await coordinator.subscribe(sessionId: id, afterSeq: 2)
+    let previousLimit = try await store.database.writeWithoutTransaction { db in
+        let used = try #require(try Int.fetchOne(db, sql: "PRAGMA page_count"))
+        let limit = try #require(try Int.fetchOne(db, sql: "PRAGMA max_page_count"))
+        let actual = try Int.fetchOne(db, sql: "PRAGMA max_page_count = \(used)")
+        #expect(actual == used)
+        return limit
+    }
+
+    let epoch = UUID()
+    let segment = TranscriptSegment(id: UUID(), turnId: nil, source: .local, sourceEpoch: epoch,
+                                    startMs: 0, endMs: 500, text: String(repeating: "test phrase ", count: 10_000))
+    await coordinator.receive(.final(segment), sessionId: id)
+    do {
+        _ = try await coordinator.ask(.init(text: "Should not run"), sessionId: id)
+        Issue.record("Expected the disk-full session to reject new work")
+        return
+    } catch let error as ServiceError {
+        #expect(error.code == "storage_unavailable")
+    }
+    var reader = feed.updates.makeAsyncIterator()
+    let errorEvent = await reader.next()
+    #expect(errorEvent?.type == "session.error")
+    #expect(errorEvent?.seq == nil)
+    #expect(try await coordinator.transcript(sessionId: id, before: nil).segments.isEmpty)
+
+    try await store.database.writeWithoutTransaction { db in
+        try db.execute(sql: "PRAGMA max_page_count = \(previousLimit)")
+    }
+    let late = TranscriptSegment(id: UUID(), turnId: nil, source: .local, sourceEpoch: epoch,
+                                 startMs: 600, endMs: 800, text: "Late capture callback")
+    await coordinator.receive(.final(late), sessionId: id)
+    #expect(try await coordinator.transcript(sessionId: id, before: nil).segments.isEmpty)
+    try await coordinator.transition(.ending, sessionId: id)
+    try await coordinator.transition(.ended, sessionId: id)
+    #expect(try await store.history().first?.state == .ended)
 }
