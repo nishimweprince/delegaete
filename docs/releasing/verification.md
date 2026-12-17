@@ -1,6 +1,6 @@
 # Release verification
 
-Use full Xcode and a clean Apple Silicon Mac. Run scripts/package.sh with an authorized Developer ID Application identity, Team ID, and notarytool Keychain profile. The verification script checks the ticket, signature, Gatekeeper assessment, architecture, and embedded resources.
+Run verification on demand from an Apple Silicon Mac. Use full Xcode for signed builds and a clean supported Mac for installation checks.
 
 | Milestone | Required acceptance evidence |
 | --- | --- |
@@ -12,13 +12,34 @@ Use full Xcode and a clean Apple Silicon Mac. Run scripts/package.sh with an aut
 
 Record supported OS, browser, phone, and network combinations with the tested app checksum. Verify Keychain access from the signed app before and after an update. Track device, live provider, and signing checks as pending until they run. Review the resolved Swift and npm licenses, bundled font, and native inference library. Model weights in LocalModels.swift are acquired separately from pinned revisions.
 
-The Git source and release destination is the [Delegaete repository](https://github.com/nishimweprince/delegaete). The repository has no configured `release` environment or Actions secrets. Configure the protected environment with the Developer ID certificate and password, signing identity, Team ID, Apple ID, and notary app-specific password referenced by the release workflow. Add the provisioning profile secret when the signing setup requires one.
+## Local development checks
+
+From the repository root with full Xcode selected, run the tests, build the app, and check the generated wire types.
+
+```sh
+scripts/bootstrap.sh
+pnpm --dir apps/companion test
+swift test --package-path packages/DelegaeteKit --disable-xctest
+scripts/build.sh
+git diff --exit-code -- apps/companion/src/transport/wire.generated.ts
+```
+
+## Local release packaging
+
+Install the Developer ID Application identity in Keychain and store notarization credentials in a `notarytool` Keychain profile on the release Mac. Set `DELEGAETE_SIGN_IDENTITY`, `DELEGAETE_TEAM_ID`, and `DELEGAETE_NOTARY_PROFILE` for `scripts/package.sh`. Set `DELEGAETE_PROVISIONING_PROFILE` to a local provisioning profile path when the signing setup requires one.
+
+```sh
+scripts/package.sh
+scripts/verify-release.sh artifacts/Delegaete-arm64.dmg
+```
+
+Packaging runs the verification script after stapling. Run the script separately whenever you need to check an existing DMG for its ticket, signature, Gatekeeper assessment, architecture, and embedded resources. Publish the verified DMG, checksum, tagged source, and release notes manually. [Delegaete repository](https://github.com/nishimweprince/delegaete)
 
 ## Development host checks
 
 The available arm64 host uses Command Line Tools. The build script can create an ad hoc development bundle for local launch checks in this environment. Developer ID signing, notarization, Xcode UI tests, physical phone trust and hotspot checks, live provider smoke tests, and the reference-hardware benchmark require the corresponding external prerequisites.
 
-The development host built the companion and native bridge, passed the Swift and companion test suites, and launched an ad hoc arm64 app into an isolated SQLite store. Silero and Whisper detected and transcribed both synthetic tracks. The development host has no valid code-signing identity. The initial hosted CI passed the unsigned Xcode build and the repository test suites. [Initial hosted CI](https://github.com/nishimweprince/delegaete/actions/runs/50056730628) These development checks leave the signed release, phone, live service, and reference performance rows open. The loopback test uses an ephemeral CA to verify real HTTPS cookie pairing, Origin rejection, a WSS snapshot, live gap delivery, and socket closure on revocation. Browser and Swift tests verify that a canonical snapshot retains recorded gaps. The provider fixtures verify OpenAI request serialization with storage disabled, image bytes in both adapters, and OpenAI-compatible streaming over loopback HTTP. They also cover model discovery, throttling, redirect rejection, manual preemption, and cancellation that preserves visible text. A disposable SQLite database with a fixed page limit verifies that an exhausted write emits a storage error, leaves the failed transcript uncommitted, and fences later capture callbacks. The user can close the session after storage becomes available.
+The development host built the companion and native bridge, passed the Swift and companion test suites, and launched an ad hoc arm64 app into an isolated SQLite store. Silero and Whisper detected and transcribed both synthetic tracks. The signed release, phone, live service, and reference performance checks remain pending. The loopback test uses an ephemeral CA to verify real HTTPS cookie pairing, Origin rejection, a WSS snapshot, live gap delivery, and socket closure on revocation. Browser and Swift tests verify that a canonical snapshot retains recorded gaps. The provider fixtures verify OpenAI request serialization with storage disabled, image bytes in both adapters, and OpenAI-compatible streaming over loopback HTTP. They also cover model discovery, throttling, redirect rejection, manual preemption, and cancellation that preserves visible text. A disposable SQLite database with a fixed page limit verifies that an exhausted write emits a storage error, leaves the failed transcript uncommitted, and fences later capture callbacks. The user can close the session after storage becomes available.
 
 The Mac live transcript and saved history display each capture gap with its source and time interval. The session regression test checks that the gap keeps its identity across an event, a canonical snapshot after replay rollover, and a history query after reopening the database. It also checks that querying a different session excludes the gap.
 

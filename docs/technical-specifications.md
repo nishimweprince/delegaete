@@ -325,7 +325,6 @@ delegaete/
   NOTICE
   CONTRIBUTING.md
   SECURITY.md
-  .github/workflows/{ci.yml,release.yml}
   apps/
     macos/
       Delegaete.xcodeproj/
@@ -351,9 +350,9 @@ delegaete/
   docs/{architecture,privacy,performance,releasing}/
 ```
 
-Keep dependency pins in SwiftPM, Xcode and pnpm lockfiles. Generate TypeScript contract types from the checked-in schemas and validate Swift encoding against shared fixtures. Build the web bundle in CI before embedding it. The source release includes sample profiles and synthetic fixtures, plus instructions for acquiring and verifying model weights. Track versions and checksums in a release manifest and document each third-party license. Distribute local weights only where redistribution terms permit.
+Keep dependency pins in SwiftPM, Xcode and pnpm lockfiles. Generate TypeScript contract types from the checked-in schemas and validate Swift encoding against shared fixtures. Run verification locally on demand and build the web bundle before embedding it. The source release includes sample profiles and synthetic fixtures, plus instructions for acquiring and verifying model weights. Track versions and checksums in a release manifest and document each third-party license. Distribute local weights only where redistribution terms permit.
 
-Archive arm64 with a stable bundle ID, hardened runtime and minimum necessary entitlements. Sign app and nested code with Developer ID Application, package as a DMG, submit with `notarytool`, staple the ticket and check Gatekeeper assessment on a clean supported Mac. CI signing keys and notarization credentials stay in protected release secrets. Publish the DMG, checksum, tagged source and release notes. Verify that updating from a prior database preserves history and that the signed release prompts correctly for permissions. [Apple notarization guidance](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
+Archive arm64 with a stable bundle ID, hardened runtime and minimum necessary entitlements. Sign app and nested code with Developer ID Application, package as a DMG, submit with `notarytool`, staple the ticket and check Gatekeeper assessment on a clean supported Mac. Keep signing identities and notarization credentials in Keychain on the release Mac. Publish the DMG, checksum, tagged source and release notes. Verify that updating from a prior database preserves history and that the signed release prompts correctly for permissions. [Apple notarization guidance](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
 
 # Test strategy and delivery milestones
 

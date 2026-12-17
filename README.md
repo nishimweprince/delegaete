@@ -19,5 +19,5 @@ With no answer provider API key, Delegaete uses MLX with Qwen2.5 1.5B Instruct (
 Use the pairing panel to enable LAN sharing. Install the Mac’s public CA using a user-controlled transfer, scan the QR, and confirm the matching code. The packaged app embeds the companion and requires no Node runtime.
 
 - [Technical specification](docs/technical-specifications.md)
-- [Release verification](docs/releasing/verification.md)
+- [On-demand local verification and release checks](docs/releasing/verification.md)
 - [Data handling](docs/privacy/data-handling.md)
