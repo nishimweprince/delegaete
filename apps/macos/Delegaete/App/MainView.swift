@@ -110,6 +110,9 @@ struct MainView: View {
                     }
                     if effective.configuration.llm.auth == .bearer { keyEntry(speech: false) }
                     if effective.configuration.stt.mode != .local {
+                        if effective.configuration.stt.mode == .cloudWithLocalFallback && !model.deepgramKeySet {
+                            Text("Without a Deepgram key, transcription starts on this Mac.").foregroundStyle(.secondary)
+                        }
                         Link("Deepgram privacy policy", destination: URL(string: "https://deepgram.com/privacy")!)
                         keyEntry(speech: true)
                     }

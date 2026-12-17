@@ -749,10 +749,11 @@ final class AppModel {
             local = LocalTranscriber(libraryURL: library, modelDirectory: try modelFolder(), endpointingMs: options.endpointingMs)
         }
         if options.mode != .local {
-            guard let key = try ProviderKeychain.read(Self.deepgramKey) else {
+            if let key = try ProviderKeychain.read(Self.deepgramKey) {
+                cloud = DeepgramTranscriber(key: key, endpointingMs: options.endpointingMs)
+            } else if options.mode == .cloud {
                 throw ServiceError("stt_key_missing", "Save the Deepgram key in Prepare before starting.")
             }
-            cloud = DeepgramTranscriber(key: key, endpointingMs: options.endpointingMs)
         }
         let speech = LiveTranscription(mode: options.mode, local: local, cloud: cloud)
         try await speech.prepare(local: .init(model: options.localModel, vocabulary: options.vocabulary),

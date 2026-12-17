@@ -27,6 +27,10 @@ public actor LiveTranscription {
     private var stopped = false
     private var unavailableSources: Set<AudioSource> = []
 
+    private var startsLocally: Bool {
+        mode == .local || (mode == .cloudWithLocalFallback && cloud == nil)
+    }
+
     public init(mode: TranscriptionMode, local: (any Transcriber)?, cloud: (any Transcriber)?) {
         self.mode = mode
         self.local = local
@@ -43,7 +47,7 @@ public actor LiveTranscription {
             try await local.prepare(localConfig)
             observe(local, engine: .local)
         }
-        if mode != .local {
+        if !startsLocally {
             guard let cloud else { throw ServiceError("cloud_stt_unavailable", "Configure the Deepgram key and model.") }
             try await cloud.prepare(cloudConfig)
             observe(cloud, engine: .cloud)
@@ -52,7 +56,8 @@ public actor LiveTranscription {
 
     public func push(_ frame: AudioFrame) async {
         guard !stopped, !unavailableSources.contains(frame.source) else { return }
-        var track = tracks[frame.source] ?? Track(engine: mode == .local ? .local : .cloud, captureEpoch: frame.epoch)
+        var track = tracks[frame.source] ?? Track(engine: startsLocally ? .local : .cloud, captureEpoch: frame.epoch,
+                                                  fallback: startsLocally && mode == .cloudWithLocalFallback)
         if track.captureEpoch != frame.epoch || track.expectedSample.map({ $0 != frame.sampleOffset }) == true {
             track.gapStart = track.gapStart ?? track.expectedSample.map { $0 / 16 } ?? frame.startMs
             track.captureEpoch = frame.epoch

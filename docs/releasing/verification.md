@@ -47,6 +47,8 @@ The MLX worker fixtures simulate a stall before the first text and a stall after
 
 The crash fixture kills a separate SQLite writer with a committed answer checkpoint in the WAL and a second update still in an open transaction. Launch recovery restores the checkpoint in history, marks the session and answer as interrupted, disables automation, and discards the open transaction. The deletion fixture reopens a store with a pending deletion and verifies that launch recovery removes both the hidden database records and managed attachment files.
 
+The hybrid transcription fixtures cover startup without a Deepgram key and a remote-track cloud disconnect. They verify the new local epoch and recorded gap interval, rejection of stale cloud results, and continued cloud transcription on the microphone track. The cloud-only fixture checks that the configuration still requires a cloud engine.
+
 ## Signed device run
 
 Use an explicitly authorized call with synthetic dialogue. Start with microphone and screen-recording permissions unset. Record the prompt and denial behavior, then grant access and confirm that local and remote utterances appear on the intended tracks. Verify that other applications do not appear in the remote track. Change the audio input and briefly interrupt it. Record the gap, revised source health, and correct label. Take a full-display screenshot using the configured hotkey and confirm that its review state precedes submission. Verify that cancelling review leaves the attachment out of the model request.
