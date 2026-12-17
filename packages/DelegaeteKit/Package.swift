@@ -36,7 +36,7 @@ let package = Package(
         ]),
         .target(name: "WhisperBridge", dependencies: ["Domain"], exclude: ["native"]),
         .target(name: "Transcription", dependencies: ["Domain", "WhisperBridge"]),
-        .executableTarget(name: "PlatformProbe", dependencies: ["Domain", "AudioCapture", "Screenshots"]),
+        .executableTarget(name: "PlatformProbe", dependencies: ["Domain", "AudioCapture", "Screenshots", "Transcription"]),
         .testTarget(name: "DelegaeteKitTests", dependencies: [
             "Domain", "AudioCapture", "Persistence", "Session", "Generation", "ContextIndex", "CompanionServer",
             "Transcription", .product(name: "GRDB", package: "GRDB.swift"), .product(name: "Vapor", package: "vapor"),

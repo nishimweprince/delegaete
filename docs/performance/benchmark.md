@@ -7,3 +7,26 @@ Measure from the true end of speech to the browser’s first paint of non-whites
 The targets are warmed cloud p50 ≤ 1.5 s and p95 ≤ 3 s, and local finalization p95 ≤ 1.5 s on reference hardware. These targets need measured evidence.
 
 Use Session › Export Generation Timings after the run to export monotonic preparation, first-text, completion, and host-observed browser-paint acknowledgment durations. These are relative to generation start and contain no transcript or answer text. Use separately labeled audio and endpoint observations to measure the earlier stages. The paint acknowledgment includes the browser-to-Mac return trip.
+
+## Synthetic local baseline
+
+Generate the two WAV fixtures and build the native bridge before running the probe. The model directory must contain the verified Whisper and Silero weights, as described in [the fixture instructions](../../fixtures/audio/README.md).
+
+```sh
+fixtures/audio/generate.sh
+scripts/prepare-resources.sh
+swift run --package-path packages/DelegaeteKit delegaete-platform-probe local-replay \
+  .build/whisper/libDelegaeteWhisper.dylib .build/models \
+  .build/audio-fixture/local.wav .build/audio-fixture/remote.wav 5
+```
+
+Use a single synthetic utterance per track. The probe feeds both streams at 20 ms intervals through the app’s local VAD, inference scheduler, and boundary logic. Its JSON report measures final transcript delivery against each fixture’s last sample above the amplitude threshold. Run 1 follows model loading. Later runs reuse the model. The endpoint is an acoustic proxy, and this path bypasses live capture, provider networking, and phone rendering.
+
+Development baseline on an M3 Pro with 18 GB RAM and macOS 27.0.1, using five paired replays and the verified local weights:
+
+| Track | Samples | Median | Range | Partial updates per run |
+| --- | ---: | ---: | ---: | ---: |
+| Local | 5 | 491 ms | 490–493 ms | 6 |
+| Remote | 5 | 507 ms | 501–510 ms | 5 |
+
+All ten tracks emitted a final transcript and a boundary without a reported gap. The local WAV SHA-256 was `d35a6ba66042a12fbc23744cd3a79511935d01b489fa0b4e4a4a7ec922004a59`. The remote WAV SHA-256 was `a0502a6c343a316e399cb45876e12bc785a5853ccf112e837ff81b13dd3ec546`. The M1 reference benchmark and cloud-to-phone latency targets remain pending.

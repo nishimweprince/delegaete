@@ -11,11 +11,21 @@ struct PlatformProbe {
         guard let command = arguments.first else {
             print("""
             Use only after confirming participant consent and AI authorization.
+            local-replay <library> <models> <local WAV> <remote WAV> [runs]
+                                       Measure the local two-track pipeline using fixture files.
             permission                 Show current macOS permissions.
             list                       List display and running-application IDs.
             meters <display> <bundle>  Log local and remote RMS levels for ten seconds.
             snapshot <display> <file>  Write one reviewed JPEG to the requested file.
             """)
+            return
+        }
+        if command == "local-replay" {
+            guard (5...6).contains(arguments.count) else { throw invalidArguments }
+            let runs = arguments.count == 6 ? Int(arguments[5]) : 1
+            guard let runs, (1...20).contains(runs) else { throw invalidArguments }
+            try await LocalReplay.run(library: URL(filePath: arguments[1]), models: URL(filePath: arguments[2]),
+                                      local: URL(filePath: arguments[3]), remote: URL(filePath: arguments[4]), runs: runs)
             return
         }
         if command == "permission" {
