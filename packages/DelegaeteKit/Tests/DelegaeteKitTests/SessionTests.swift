@@ -3,6 +3,7 @@ import Domain
 import Foundation
 import GRDB
 import Generation
+import os
 import Persistence
 import Session
 import Testing
@@ -319,11 +320,16 @@ private func seedInterruptedGeneration(in directory: URL) async throws -> (UUID,
     defer { try? FileManager.default.removeItem(at: directory) }
     let store = try SessionStore(directory: directory)
     let coordinator = SessionCoordinator(store: store)
+    let captureOffset = OSAllocatedUnfairLock(initialState: Int64(2170))
+    let clock = SessionCoordinator.CaptureTiming(mode: .local, originHostMs: 40000) {
+        captureOffset.withLock { $0 }
+    }
     let id = try await coordinator.begin(SessionStart(profileName: "Replay", configuration: "{}", consent: true,
                                                       automatic: true, manualOnly: false, provider: "fixture", model: "fixture"),
-                                         provider: FixtureProvider()) { input in
+                                         provider: FixtureProvider(), captureTiming: clock) { input in
         PreparedGeneration(request: GenerationRequest(id: input.generationId, model: "fixture", instructions: [],
-                                                       input: [.text(input.question)], contextLimit: 8192, maxOutputTokens: 100))
+                                                       input: [.text(input.question)], contextLimit: 8192, maxOutputTokens: 100),
+                           retrievalMs: 12)
     }
     try await coordinator.transition(.active, sessionId: id)
     let remoteEpoch = UUID()
@@ -347,6 +353,25 @@ private func seedInterruptedGeneration(in directory: URL) async throws -> (UUID,
     let replay = try await coordinator.subscribe(sessionId: id, afterSeq: 0)
     #expect(replay.initial.filter { $0.type == "generation.started" }.count == 1)
     #expect(replay.initial.filter { $0.type == "transcript.final" }.count == 2)
+
+    try await waitUntil { await coordinator.generationTimings().first?.firstTextMs != nil }
+    let sample = try #require(await coordinator.generationTimings().first)
+    #expect(sample.provider == "fixture")
+    #expect(sample.trigger == "automatic")
+    #expect(sample.transcriptionMode == .local)
+    #expect(sample.captureOriginHostMs == 40000)
+    #expect(sample.turnEndOffsetMs == 1780)
+    #expect(sample.generationStartOffsetMs == 2170)
+    #expect(sample.retrievalMs == 12)
+    #expect(sample.includesImage == false)
+    #expect(sample.observedBrowserPaintOffsetMs == nil)
+    captureOffset.withLock { $0 = 2510 }
+    await coordinator.reportBrowserPaint(generationID: sample.id, sessionID: UUID())
+    #expect(await coordinator.generationTimings().first?.observedBrowserPaintOffsetMs == nil)
+    await coordinator.reportBrowserPaint(generationID: sample.id, sessionID: id)
+    captureOffset.withLock { $0 = 2600 }
+    await coordinator.reportBrowserPaint(generationID: sample.id, sessionID: id)
+    #expect(await coordinator.generationTimings().first?.observedBrowserPaintOffsetMs == 2510)
 }
 
 @Test func gapSurvivesCanonicalResync() async throws {

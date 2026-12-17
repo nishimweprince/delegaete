@@ -102,11 +102,13 @@ public struct PreparedGeneration: Sendable {
     public let request: GenerationRequest
     public let provenance: JSONValue
     public let attachmentIds: [UUID]
+    public let retrievalMs: Int64?
 
-    public init(request: GenerationRequest, provenance: JSONValue = .object([:]), attachmentIds: [UUID] = []) {
+    public init(request: GenerationRequest, provenance: JSONValue = .object([:]), attachmentIds: [UUID] = [], retrievalMs: Int64? = nil) {
         self.request = request
         self.provenance = provenance
         self.attachmentIds = attachmentIds
+        self.retrievalMs = retrievalMs
     }
 }
 
@@ -120,6 +122,17 @@ public struct GenerationInput: Sendable {
 }
 
 public actor SessionCoordinator {
+    public struct CaptureTiming: Sendable {
+        let mode: TranscriptionMode
+        let originHostMs: Int64
+        let offsetMs: @Sendable () -> Int64
+
+        public init(mode: TranscriptionMode, originHostMs: Int64, offsetMs: @escaping @Sendable () -> Int64) {
+            self.mode = mode
+            self.originHostMs = originHostMs
+            self.offsetMs = offsetMs
+        }
+    }
     public typealias PrepareGeneration = @Sendable (GenerationInput) async throws -> PreparedGeneration
 
     private struct LiveSession {
@@ -127,6 +140,7 @@ public actor SessionCoordinator {
         let config: SessionStart
         let provider: (any GenerationProvider)?
         let prepare: PrepareGeneration?
+        let captureTiming: CaptureTiming?
         var state: SessionState = .starting
         var automatic: Bool
         var health: [String: SourceHealth] = [:]
@@ -181,13 +195,14 @@ public actor SessionCoordinator {
         self.persistenceFailure = persistenceFailure
     }
 
-    public func begin(_ config: SessionStart, provider: (any GenerationProvider)? = nil,
+    public func begin(_ config: SessionStart, provider: (any GenerationProvider)? = nil, captureTiming: CaptureTiming? = nil,
                       prepare: PrepareGeneration? = nil) throws -> UUID {
         guard live == nil else { throw ServiceError("session_active", "End the current session first.") }
         guard config.consent else { throw ServiceError("consent_required", "Confirm participant consent and AI authorization.") }
         let id = UUID()
         let enabled = config.automatic && !config.manualOnly && provider != nil
-        let session = LiveSession(id: id, config: config, provider: provider, prepare: prepare, automatic: enabled)
+        let session = LiveSession(id: id, config: config, provider: provider, prepare: prepare,
+                                  captureTiming: captureTiming, automatic: enabled)
         let event = try store.database.write { db in
             let now = SessionStore.timestamp()
             try db.execute(sql: """
@@ -243,9 +258,10 @@ public actor SessionCoordinator {
     }
 
     public func reportBrowserPaint(generationID: UUID, sessionID: UUID) {
-        guard live?.id == sessionID, var entry = timing[generationID],
+        guard let live, live.id == sessionID, var entry = timing[generationID],
               entry.sample.firstTextMs != nil, entry.sample.observedBrowserPaintMs == nil else { return }
         entry.sample.observedBrowserPaintMs = Self.elapsedMs(since: entry.started)
+        entry.sample.observedBrowserPaintOffsetMs = live.captureTiming?.offsetMs()
         timing[generationID] = entry
     }
 
@@ -733,16 +749,18 @@ private extension SessionCoordinator {
             inFlight = active.id
             failure = ServiceError("busy", "Another answer is streaming.", retryable: true)
         }
-        let turn: String?
+        let turn: (text: String, endMs: Int64)?
         if failure == nil, let turnId = input.turnId {
             turn = try store.database.read { db in
                 let arguments: StatementArguments = [sessionId.uuidString, turnId.uuidString]
-                return try String.fetchAll(db, sql: """
-                    SELECT segment.text FROM segment JOIN turn ON turn.id=segment.turn_id AND turn.session_id=segment.session_id
+                let segments = try Row.fetchAll(db, sql: """
+                    SELECT segment.text,turn.end_ms FROM segment JOIN turn ON turn.id=segment.turn_id AND turn.session_id=segment.session_id
                     WHERE segment.session_id=? AND turn.id=? ORDER BY segment.start_ms,segment.id
-                    """, arguments: arguments).joined(separator: " ")
+                    """, arguments: arguments)
+                guard let first = segments.first else { return nil }
+                return (segments.map { $0["text"] as String }.joined(separator: " "), first["end_ms"])
             }
-            if turn?.isEmpty != false { failure = ServiceError("invalid_turn", "Select a finalized turn from this session.") }
+            if turn?.text.isEmpty != false { failure = ServiceError("invalid_turn", "Select a finalized turn from this session.") }
         } else { turn = nil }
         if failure == nil, trigger == .automatic, let turnID = input.turnId {
             let exists = try store.database.read { db in
@@ -759,7 +777,7 @@ private extension SessionCoordinator {
         }
         guard let provider = live.provider, let prepare = live.prepare else { throw noSession }
         let id = UUID()
-        let question = text.isEmpty ? turn ?? "" : text
+        let question = text.isEmpty ? turn?.text ?? "" : text
         let previous = active
         let result = CommandResult(generationId: id, state: .running, error: nil)
         let started = try store.database.write { db -> (GenerationInput, [SessionMessage]) in
@@ -787,7 +805,7 @@ private extension SessionCoordinator {
                 """, arguments: [sessionId.uuidString]).reversed().map {
                     PromptBuilder.Exchange(question: $0["question_text"], answer: $0["answer_text"])
                 }
-            let context = (text.isEmpty ? [] : turn.map { [$0] } ?? []) + Array(recent)
+            let context = (text.isEmpty ? [] : turn.map { [$0.text] } ?? []) + Array(recent)
             return (GenerationInput(sessionId: sessionId, generationId: id, question: question, transcript: context,
                                     exchanges: exchanges, attachments: attachments), events)
         }
@@ -797,7 +815,10 @@ private extension SessionCoordinator {
         if let previous, let start = timing[previous.id]?.started {
             timing[previous.id]?.sample.terminalMs = Self.elapsedMs(since: start)
         }
-        timing[id] = (.now, GenerationTimings(id: id, model: live.config.model, trigger: trigger.rawValue))
+        timing[id] = (.now, GenerationTimings(id: id, model: live.config.model, trigger: trigger.rawValue,
+                                             provider: live.config.provider, transcriptionMode: live.captureTiming?.mode,
+                                             captureOriginHostMs: live.captureTiming?.originHostMs,
+                                             turnEndOffsetMs: turn?.endMs, generationStartOffsetMs: live.captureTiming?.offsetMs()))
         timingOrder.append(id)
         if timingOrder.count > 512 { timing[timingOrder.removeFirst()] = nil }
         for event in started.1 { publish(event) }
@@ -846,6 +867,11 @@ private extension SessionCoordinator {
         active?.sourceIDs = Set(prepared.request.includedSourceIDs)
         active?.sources = Self.storedSources(provenance).filter { prepared.request.includedSourceIDs.contains($0.id) }
         if let start = timing[id]?.started { timing[id]?.sample.preparationMs = Self.elapsedMs(since: start) }
+        timing[id]?.sample.retrievalMs = prepared.retrievalMs
+        timing[id]?.sample.includesImage = prepared.request.input.contains {
+            if case .image = $0 { return true }
+            return false
+        }
         return true
     }
 

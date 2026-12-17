@@ -402,10 +402,18 @@ final class AppModel {
                                       configuration: String(decoding: try JSONEncoder().encode(profile), as: UTF8.self),
                                       consent: consent, automatic: automatic, manualOnly: manualOnly,
                                       provider: providerName, model: modelID)
-            let id = try await coordinator.begin(config, provider: generationProvider) { input in
+            let hostOrigin = CaptureSources.hostSeconds
+            let captureTiming: SessionCoordinator.CaptureTiming? = manualOnly ? nil :
+                .init(mode: profile.configuration.stt.mode, originHostMs: Int64(hostOrigin * 1000)) {
+                    max(0, Int64((CaptureSources.hostSeconds - hostOrigin) * 1000))
+                }
+            let id = try await coordinator.begin(config, provider: generationProvider, captureTiming: captureTiming) { input in
+                let retrievalStart = ContinuousClock.now
                 let result = try await index.retrieve(profile: profileID, query: input.question,
                                                       maxChunks: profile.configuration.retrieval.maxChunks,
                                                       maxTokens: profile.configuration.retrieval.maxTokens)
+                let retrieval = retrievalStart.duration(to: .now).components
+                let retrievalMs = retrieval.seconds * 1000 + retrieval.attoseconds / 1_000_000_000_000_000
                 let sources = result.sources.map { PromptBuilder.Snippet(id: $0.id, text: $0.text) }
                 var images: [GenerationRequest.Part] = []
                 var ocr: [String] = []
@@ -428,7 +436,8 @@ final class AppModel {
                     "sources": try .encode(result.sources.filter { request.includedSourceIDs.contains($0.id) }.map { SourceProvenance(source: $0) }),
                     "attachmentDigests": .array(hashes.map(JSONValue.string)),
                 ])
-                return PreparedGeneration(request: request, provenance: provenance, attachmentIds: input.attachments)
+                return PreparedGeneration(request: request, provenance: provenance, attachmentIds: input.attachments,
+                                          retrievalMs: retrievalMs)
             }
             started = id
             pinned = profile
@@ -438,7 +447,7 @@ final class AppModel {
             status = await coordinator.status()
             await listener.pairing.setSession(id)
             try await subscribe(id)
-            originHostSeconds = CaptureSources.hostSeconds
+            originHostSeconds = hostOrigin
             if let preparedSpeech { try await beginCapture(id: id, transcriber: preparedSpeech) }
             guard captureAdmission == admission else { throw captureSuspended }
             try await coordinator.transition(.active, sessionId: id)

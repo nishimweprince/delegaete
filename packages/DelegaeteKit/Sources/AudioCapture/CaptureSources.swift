@@ -34,7 +34,7 @@ public final class CaptureSources {
 
     public init() {}
 
-    public static var hostSeconds: Double {
+    public nonisolated static var hostSeconds: Double {
         CMClockGetTime(CMClockGetHostTimeClock()).seconds
     }
 
