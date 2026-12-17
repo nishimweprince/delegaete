@@ -1,0 +1,58 @@
+name: Delegaete
+options:
+  deploymentTarget:
+    macOS: "15.5"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    ARCHS: arm64
+    MACOSX_DEPLOYMENT_TARGET: "15.5"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_HARDENED_RUNTIME: YES
+packages:
+  DelegaeteKit:
+    path: ../../packages/DelegaeteKit
+targets:
+  Delegaete:
+    type: application
+    platform: macOS
+    sources:
+      - path: Delegaete/App
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.delegaete.macos
+        INFOPLIST_FILE: Delegaete/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Delegaete/Entitlements/Delegaete.entitlements
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+    dependencies:
+      - package: DelegaeteKit
+        product: DelegaeteKit
+    postBuildScripts:
+      - name: Embed companion and local inference library
+        script: |
+          "${PROJECT_DIR}/../../scripts/embed-app-resources.sh"
+        basedOnDependencyAnalysis: false
+  DelegaeteUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - path: DelegaeteUITests
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.delegaete.macos.uitests
+    dependencies:
+      - target: Delegaete
+schemes:
+  Delegaete:
+    build:
+      targets:
+        Delegaete: all
+    test:
+      targets:
+        - DelegaeteUITests
+    run:
+      config: Debug
+    archive:
+      config: Release

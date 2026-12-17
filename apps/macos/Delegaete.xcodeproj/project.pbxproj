@@ -1,0 +1,471 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		203FAA29E5CFDA2038B57B3D /* DelegaeteApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92A3B9FF209DFE26784B4474 /* DelegaeteApp.swift */; };
+		2AF2101EC8AEADE7504E2B2C /* DelegaeteKit in Frameworks */ = {isa = PBXBuildFile; productRef = 979CEB971305AFCED1FEDECC /* DelegaeteKit */; };
+		57B55C1476C1246D1BF95F88 /* SetupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 462B1B383A385A9BDAA8B947 /* SetupTests.swift */; };
+		B472A989D7173D92DA334830 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D6D195736CD842492274460 /* AppModel.swift */; };
+		CD845DD633B6CA5B3F57C911 /* MainView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA11877A07CF71C0632DAEA7 /* MainView.swift */; };
+		E2A2E328C0B89B97452F5BB9 /* Hotkeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = C334B9A09701FE80334EEB93 /* Hotkeys.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		05B69C0BF8E1A56217947375 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 4DEA3938F6F4C0D1A904301B /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 545E64C365FB44FFE459CE36;
+			remoteInfo = Delegaete;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		0312EA3340FE2187802BF26C /* Delegaete.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Delegaete.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		0E1EC56FC630A89C97867E23 /* DelegaeteUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DelegaeteUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		462B1B383A385A9BDAA8B947 /* SetupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupTests.swift; sourceTree = "<group>"; };
+		6E0C04197E7576D565ADAE0E /* DelegaeteKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = DelegaeteKit; path = ../../packages/DelegaeteKit; sourceTree = SOURCE_ROOT; };
+		8D6D195736CD842492274460 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		92A3B9FF209DFE26784B4474 /* DelegaeteApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DelegaeteApp.swift; sourceTree = "<group>"; };
+		BA11877A07CF71C0632DAEA7 /* MainView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainView.swift; sourceTree = "<group>"; };
+		C334B9A09701FE80334EEB93 /* Hotkeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Hotkeys.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A43D321B383AB3F39A847C26 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2AF2101EC8AEADE7504E2B2C /* DelegaeteKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		693FA4A26201CD91ACFCEFF5 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				0312EA3340FE2187802BF26C /* Delegaete.app */,
+				0E1EC56FC630A89C97867E23 /* DelegaeteUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		860CB1EEC12D31AB168AA16A /* App */ = {
+			isa = PBXGroup;
+			children = (
+				8D6D195736CD842492274460 /* AppModel.swift */,
+				92A3B9FF209DFE26784B4474 /* DelegaeteApp.swift */,
+				C334B9A09701FE80334EEB93 /* Hotkeys.swift */,
+				BA11877A07CF71C0632DAEA7 /* MainView.swift */,
+			);
+			name = App;
+			path = Delegaete/App;
+			sourceTree = "<group>";
+		};
+		C32A77930C516633D57FA428 = {
+			isa = PBXGroup;
+			children = (
+				860CB1EEC12D31AB168AA16A /* App */,
+				CAD272996A75EE05BCB2120C /* DelegaeteUITests */,
+				E946EF1987CB08E078233416 /* Packages */,
+				693FA4A26201CD91ACFCEFF5 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		CAD272996A75EE05BCB2120C /* DelegaeteUITests */ = {
+			isa = PBXGroup;
+			children = (
+				462B1B383A385A9BDAA8B947 /* SetupTests.swift */,
+			);
+			path = DelegaeteUITests;
+			sourceTree = "<group>";
+		};
+		E946EF1987CB08E078233416 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				6E0C04197E7576D565ADAE0E /* DelegaeteKit */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		545E64C365FB44FFE459CE36 /* Delegaete */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0E07A2F681FCE626CB8FF8A7 /* Build configuration list for PBXNativeTarget "Delegaete" */;
+			buildPhases = (
+				EA5DEA1578D49EB42A00908A /* Sources */,
+				A43D321B383AB3F39A847C26 /* Frameworks */,
+				F9E0F422376EFE6165CD6109 /* Embed companion and local inference library */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Delegaete;
+			packageProductDependencies = (
+				979CEB971305AFCED1FEDECC /* DelegaeteKit */,
+			);
+			productName = Delegaete;
+			productReference = 0312EA3340FE2187802BF26C /* Delegaete.app */;
+			productType = "com.apple.product-type.application";
+		};
+		FA6D2E93BE42B082211984F1 /* DelegaeteUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1069C3FDC0325F97827C2EE3 /* Build configuration list for PBXNativeTarget "DelegaeteUITests" */;
+			buildPhases = (
+				2C4B80645098797F5232DECC /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				2D4005234040055231C5C19A /* PBXTargetDependency */,
+			);
+			name = DelegaeteUITests;
+			packageProductDependencies = (
+			);
+			productName = DelegaeteUITests;
+			productReference = 0E1EC56FC630A89C97867E23 /* DelegaeteUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		4DEA3938F6F4C0D1A904301B /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					FA6D2E93BE42B082211984F1 = {
+						TestTargetID = 545E64C365FB44FFE459CE36;
+					};
+				};
+			};
+			buildConfigurationList = 1AF8C412405A057849F252D5 /* Build configuration list for PBXProject "Delegaete" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = C32A77930C516633D57FA428;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				98EA61A7F9E9C5BE026A2435 /* XCLocalSwiftPackageReference "../../packages/DelegaeteKit" */,
+			);
+			preferredProjectObjectVersion = 77;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				545E64C365FB44FFE459CE36 /* Delegaete */,
+				FA6D2E93BE42B082211984F1 /* DelegaeteUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		F9E0F422376EFE6165CD6109 /* Embed companion and local inference library */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Embed companion and local inference library";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${PROJECT_DIR}/../../scripts/embed-app-resources.sh\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		2C4B80645098797F5232DECC /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				57B55C1476C1246D1BF95F88 /* SetupTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EA5DEA1578D49EB42A00908A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B472A989D7173D92DA334830 /* AppModel.swift in Sources */,
+				203FAA29E5CFDA2038B57B3D /* DelegaeteApp.swift in Sources */,
+				E2A2E328C0B89B97452F5BB9 /* Hotkeys.swift in Sources */,
+				CD845DD633B6CA5B3F57C911 /* MainView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		2D4005234040055231C5C19A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 545E64C365FB44FFE459CE36 /* Delegaete */;
+			targetProxy = 05B69C0BF8E1A56217947375 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		1BF1BD8198F55A19D1D98863 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Delegaete/Entitlements/Delegaete.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				INFOPLIST_FILE = Delegaete/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.delegaete.macos;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		4F238D5FFFD970A6C0EB3475 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.delegaete.macos.uitests;
+				SDKROOT = macosx;
+				TEST_TARGET_NAME = Delegaete;
+			};
+			name = Debug;
+		};
+		A4DFEBCD95C3B3ABC16A5130 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.delegaete.macos.uitests;
+				SDKROOT = macosx;
+				TEST_TARGET_NAME = Delegaete;
+			};
+			name = Release;
+		};
+		C01D6AF84A3F387794A03D15 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.5;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		E5C7576C84F1614E92514BEF /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.5;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		F8ADE4BFA30AC870B57614A6 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Delegaete/Entitlements/Delegaete.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				INFOPLIST_FILE = Delegaete/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.delegaete.macos;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		0E07A2F681FCE626CB8FF8A7 /* Build configuration list for PBXNativeTarget "Delegaete" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F8ADE4BFA30AC870B57614A6 /* Debug */,
+				1BF1BD8198F55A19D1D98863 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		1069C3FDC0325F97827C2EE3 /* Build configuration list for PBXNativeTarget "DelegaeteUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4F238D5FFFD970A6C0EB3475 /* Debug */,
+				A4DFEBCD95C3B3ABC16A5130 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		1AF8C412405A057849F252D5 /* Build configuration list for PBXProject "Delegaete" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C01D6AF84A3F387794A03D15 /* Debug */,
+				E5C7576C84F1614E92514BEF /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		98EA61A7F9E9C5BE026A2435 /* XCLocalSwiftPackageReference "../../packages/DelegaeteKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../../packages/DelegaeteKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		979CEB971305AFCED1FEDECC /* DelegaeteKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = DelegaeteKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 4DEA3938F6F4C0D1A904301B /* Project object */;
+}
