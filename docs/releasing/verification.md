@@ -26,7 +26,7 @@ git diff --exit-code -- apps/companion/src/transport/wire.generated.ts
 
 ## Local release packaging
 
-Install the Developer ID Application identity in Keychain and store notarization credentials in a `notarytool` Keychain profile on the release Mac. Set `DELEGAETE_SIGN_IDENTITY`, `DELEGAETE_TEAM_ID`, and `DELEGAETE_NOTARY_PROFILE` for `scripts/package.sh`. Set `DELEGAETE_PROVISIONING_PROFILE` to a local provisioning profile path when the signing setup requires one.
+Use a clean checkout of the release commit. Install the Developer ID Application identity in Keychain and store notarization credentials in a `notarytool` Keychain profile on the release Mac. Set `DELEGAETE_SIGN_IDENTITY`, `DELEGAETE_TEAM_ID`, and `DELEGAETE_NOTARY_PROFILE` for `scripts/package.sh`. Set `DELEGAETE_PROVISIONING_PROFILE` to a local provisioning profile path when the signing setup requires one.
 
 ```sh
 scripts/package.sh
@@ -34,6 +34,8 @@ scripts/verify-release.sh artifacts/Delegaete-arm64.dmg
 ```
 
 Packaging runs the verification script after stapling. Run the script separately whenever you need to check an existing DMG for its ticket, signature, Gatekeeper assessment, architecture, and embedded resources. Publish the verified DMG, checksum, tagged source, and release notes manually. [Delegaete repository](https://github.com/nishimweprince/delegaete)
+
+Run `scripts/package.sh --source-only` to produce the committed source archive and `artifacts/source-manifest.json` on a development Mac. This mode needs Git and Python 3. Both manifests identify the archived commit and record SHA-256 checksums for the source archive, lockfiles, and model setup inputs. The signed packaging command adds the verified DMG checksum and Xcode version to `artifacts/release-manifest.json`.
 
 ## Development host checks
 

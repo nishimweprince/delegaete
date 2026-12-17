@@ -1,17 +1,35 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+release_commit="$(git rev-parse --verify HEAD)"
+if [[ $# -eq 1 && "${1:-}" == --source-only ]]; then
+  python3 scripts/release-artifacts.py "$release_commit"
+  exit 0
+fi
+if [[ $# -ne 0 ]]; then
+  printf 'Usage: %s [--source-only]\n' "$0" >&2
+  exit 2
+fi
+
+require_release_checkout() {
+  if [[ "$(git rev-parse --verify HEAD)" != "$release_commit" ]] ||
+     [[ -n "$(git status --porcelain --untracked-files=all)" ]]; then
+    printf '%s\n' 'Package a clean checkout of the selected release commit.' >&2
+    exit 1
+  fi
+}
+require_release_checkout
 : "${DELEGAETE_SIGN_IDENTITY:?Set the Developer ID Application identity}"
 : "${DELEGAETE_NOTARY_PROFILE:?Set the notarytool Keychain profile}"
 : "${DELEGAETE_TEAM_ID:?Set the Developer ID application Team ID}"
 [[ "$DELEGAETE_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]]
-release_commit="$(git rev-parse --verify HEAD)"
 scripts/prepare-resources.sh
 mkdir -p artifacts
 archive="$PWD/artifacts/Delegaete.xcarchive"
 xcodebuild -project apps/macos/Delegaete.xcodeproj -scheme Delegaete -configuration Release \
   -destination 'platform=macOS,arch=arm64' -archivePath "$archive" -onlyUsePackageVersionsFromResolvedFile \
   CODE_SIGNING_ALLOWED=NO archive
+require_release_checkout
 app="$archive/Products/Applications/Delegaete.app"
 signing_entitlements="$(mktemp -t delegaete-entitlements)"
 stage="$(mktemp -d -t delegaete-dmg)"
@@ -42,38 +60,4 @@ codesign --force --sign "$DELEGAETE_SIGN_IDENTITY" --timestamp "$dmg"
 xcrun notarytool submit "$dmg" --keychain-profile "$DELEGAETE_NOTARY_PROFILE" --wait
 xcrun stapler staple "$dmg"
 scripts/verify-release.sh "$dmg"
-(cd artifacts && shasum -a 256 Delegaete-arm64.dmg > Delegaete-arm64.dmg.sha256)
-release_version="$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")"
-python3 - "$release_commit" "$release_version" <<'PY'
-import hashlib
-import json
-from pathlib import Path
-import subprocess
-import sys
-
-def sha256(path):
-    checksum = hashlib.sha256()
-    with Path(path).open("rb") as payload:
-        for block in iter(lambda: payload.read(1024 * 1024), b""):
-            checksum.update(block)
-    return checksum.hexdigest()
-
-paths = [
-    "artifacts/Delegaete-arm64.dmg",
-    "packages/DelegaeteKit/Package.resolved",
-    "apps/companion/pnpm-lock.yaml",
-    "packages/DelegaeteKit/Sources/WhisperBridge/native/CMakeLists.txt",
-    "packages/DelegaeteKit/Sources/WhisperBridge/LocalModels.swift",
-]
-report = {
-    "version": sys.argv[2],
-    "commit": sys.argv[1],
-    "architecture": "arm64",
-    "minimumMacOS": "15.5",
-    "xcode": subprocess.check_output(["xcodebuild", "-version"], text=True).strip(),
-    "sha256": {path: sha256(path) for path in paths},
-}
-Path("artifacts/release-manifest.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
-PY
-git archive --format=tar.gz --prefix="delegaete-$release_version/" \
-  --output="artifacts/Delegaete-$release_version-source.tar.gz" "$release_commit"
+python3 scripts/release-artifacts.py "$release_commit" --app "$app" --dmg "$dmg"
