@@ -34,14 +34,22 @@ snapshot.payload.hasEarlierTranscript = true;
 const previous = { ...messages[2].payload, id: "50C9CE35-40DB-45CA-BEE6-36F017E729FC", text: "An earlier transcript entry.", startMs: 10 };
 let requested;
 let wire;
+let authorizedSession = snapshot.payload.status;
 const paints = [];
+const hellos = [];
+const asks = [];
+async function waitForCount(collection, count, timeoutMs = 4000) {
+  const deadline = performance.now() + timeoutMs;
+  while (collection.length < count && performance.now() < deadline) await delay(25);
+  assert.equal(collection.length, count);
+}
 let browser;
 try {
   browser = await chromium.launch({ executablePath: process.env.DELEGAETE_CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: true });
   const context = await browser.newContext({ viewport: { width: 375, height: 667 }, deviceScaleFactor: 2,
                                        isMobile: true, hasTouch: true, colorScheme: "light", reducedMotion: "reduce" });
   const page = await context.newPage();
-  await page.route(url => url.pathname === "/api/v1/session", route => route.fulfill({ json: snapshot.payload.status }));
+  await page.route(url => url.pathname === "/api/v1/session", route => route.fulfill({ json: authorizedSession }));
   await page.route(url => url.pathname === "/api/v1/session/transcript", route => {
     requested = new URL(route.request().url()).searchParams.get("before");
     return route.fulfill({ json: { segments: [previous], hasMore: false } });
@@ -51,10 +59,14 @@ try {
     socket.onMessage(message => {
       const parsed = JSON.parse(String(message));
       if (parsed.type === "client.hello") {
-        socket.send(JSON.stringify(snapshot));
-        socket.send(JSON.stringify({ v: 1, type: "session.ready", sessionId: snapshot.sessionId, payload: {} }));
+        hellos.push(parsed);
+        if (hellos.length === 1) {
+          socket.send(JSON.stringify(snapshot));
+          socket.send(JSON.stringify({ v: 1, type: "session.ready", sessionId: snapshot.sessionId, payload: {} }));
+        }
       }
       if (parsed.type === "generation.paint") paints.push(parsed);
+      if (parsed.type === "ask.create") asks.push(parsed);
     });
   });
   await page.goto(origin);
@@ -122,7 +134,50 @@ try {
   await answer.waitFor();
   await settleFrames();
   assert.equal(paintCount(), 1);
-  console.log(`Chrome ${browser.version()} phone viewport: cursor paging, keyboard focus and tabs, light and dark accessibility scans, largest text width, and visible answer paint acknowledgments passed.`);
+
+  const composer = page.getByRole("textbox", { name: "Ask a question" });
+  const submit = page.getByRole("button", { name: "Send", exact: true });
+  await composer.fill("Was my question received?");
+  await submit.click();
+  await waitForCount(asks, 1);
+  await wire.close();
+  await waitForCount(hellos, 2);
+  assert.deepEqual(hellos[1].payload, { sessionId: snapshot.sessionId, afterSeq: 6 });
+  const recoveredId = "00000000-0000-4000-8000-000000000014";
+  const recovered = "Here is the recovered answer.";
+  send({ ...started, seq: 7, payload: { ...started.payload, id: recoveredId } });
+  send({ ...terminal, seq: 8, payload: { ...terminal.payload, id: recoveredId, text: recovered } });
+  const recoveredAnswer = scroller.getByText(recovered, { exact: true });
+  await recoveredAnswer.waitFor();
+  assert.equal(await composer.isDisabled(), true);
+  assert.equal(asks.length, 1);
+  const ready = { v: 1, type: "session.ready", sessionId: snapshot.sessionId, payload: {} };
+  send(ready);
+  send(ready);
+  await waitForCount(asks, 2);
+  assert.deepEqual(asks[1], asks[0]);
+  send({ v: 1, type: "command.ack", sessionId: snapshot.sessionId, commandId: asks[0].commandId,
+    payload: { generationId: recoveredId, state: "completed" } });
+  await composer.fill("This question belongs to the original session.");
+  await submit.click();
+  await waitForCount(asks, 3);
+  assert.equal(await recoveredAnswer.count(), 1);
+
+  authorizedSession = { ...authorizedSession, id: "00000000-0000-4000-8000-000000000021" };
+  wire.send("{");
+  await waitForCount(hellos, 3);
+  assert.deepEqual(hellos[2].payload, { sessionId: null, afterSeq: null });
+  // Leave this socket open without sending ready, as a stalled host would.
+  await waitForCount(hellos, 4, 11000);
+  assert.deepEqual(hellos[3].payload, { sessionId: null, afterSeq: null });
+  send({ ...messages[1], sessionId: authorizedSession.id, payload: { ...messages[1].payload, status: authorizedSession } });
+  send({ ...ready, sessionId: authorizedSession.id });
+  await page.getByText("Connected", { exact: true }).waitFor();
+  assert.equal(await composer.isEnabled(), true);
+  await settleFrames();
+  assert.equal(asks.length, 3);
+  assert.equal(await recoveredAnswer.count(), 0);
+  console.log(`Chrome ${browser.version()} phone viewport: history, accessibility, visible paint, dropped acknowledgments, and reconnect checks passed.`);
 } finally {
   await browser?.close();
   server.close();

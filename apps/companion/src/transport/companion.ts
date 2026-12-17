@@ -94,7 +94,7 @@ export class Companion {
       if (!response.ok) throw Error(await readError(response));
       const status = await response.json() as SessionStatus;
       if (this.stopped) return;
-      if (this.view.activity.status && this.view.activity.status.id !== status.id) this.forget();
+      if (this.view.activity.status && this.view.activity.status.id.toLowerCase() !== status.id.toLowerCase()) this.forget();
       this.openSocket(status.id);
     } catch {
       if (!this.stopped) this.reconnect();
@@ -106,6 +106,9 @@ export class Companion {
     url.protocol = "wss:";
     const socket = new WebSocket(url, "delegaete.v1");
     this.socket = socket;
+    const handshakeDeadline = setTimeout(() => {
+      if (!this.stopped && this.socket === socket && !this.canonical) socket.close(1000, "Handshake timed out");
+    }, 8000);
     socket.onopen = () => {
       const id = this.view.activity.cursor === null ? null : sessionId;
       socket.send(JSON.stringify({ v: 1, type: "client.hello", payload: { sessionId: id, afterSeq: this.view.activity.cursor } } satisfies WireMessage));
@@ -115,20 +118,21 @@ export class Companion {
       try {
         const event = JSON.parse(String(data)) as WireMessage;
         if (event.v !== 1 || !("sessionId" in event) || event.sessionId.toLowerCase() !== sessionId.toLowerCase()) {
-          socket.close(1002);
-          return;
+          throw Error("Unexpected companion frame.");
         }
         const activity = project(this.view.activity, event);
-        if (!activity) {
-          this.change({ activity: { ...this.view.activity, cursor: null } });
-          socket.close(1000, "Resync");
-          return;
-        }
+        if (!activity) throw Error("Companion state needs resynchronization.");
         if (event.type === "session.ready") {
+          if (this.canonical) return;
+          if (!activity.status || activity.cursor === null || !Number.isSafeInteger(activity.cursor) || activity.cursor < 0) {
+            throw Error("Missing session state.");
+          }
+          clearTimeout(handshakeDeadline);
           this.canonical = true;
           this.attempts = 0;
-          this.change({ connection: "online", error: "" });
-          if (this.pending?.sessionId === sessionId) this.send(this.pending);
+          this.change({ activity, connection: "online", error: "" });
+          if (this.pending?.sessionId.toLowerCase() === sessionId.toLowerCase()) this.send(this.pending);
+          return;
         }
         if (event.type === "command.ack" || event.type === "command.error") {
           if (this.pending?.commandId.toLowerCase() === event.commandId.toLowerCase()) {
@@ -142,11 +146,13 @@ export class Companion {
           event.type === "generation.terminal" ? `Answer ${event.payload.state}.` : this.view.announcement;
         this.change({ activity, announcement });
       } catch {
+        this.canonical = false;
         this.change({ activity: { ...this.view.activity, cursor: null } });
-        socket.close(1002);
+        socket.close(1000, "Resync");
       }
     };
     socket.onclose = () => {
+      clearTimeout(handshakeDeadline);
       if (this.socket !== socket) return;
       this.socket = null;
       this.reconnect();

@@ -105,8 +105,8 @@ func loopbackHTTPSPairingAndWebSocketResync() async throws {
         socket.resume()
         defer { socket.cancel(with: .goingAway, reason: nil) }
         try await socket.send(.string(#"{"v":1,"type":"client.hello","payload":{"sessionId":null,"afterSeq":null}}"#))
-        func next() async throws -> SessionMessage {
-            let message = try await socket.receive()
+        func next(on connection: URLSessionWebSocketTask? = nil) async throws -> SessionMessage {
+            let message = try await (connection ?? socket).receive()
             guard case .string(let text) = message else { throw ServiceError("fixture", "Expected a text frame.") }
             return try JSONDecoder().decode(SessionMessage.self, from: Data(text.utf8))
         }
@@ -136,9 +136,46 @@ func loopbackHTTPSPairingAndWebSocketResync() async throws {
         let elapsed = try #require(observed)
         let firstText = try #require(generation.firstTextMs)
         #expect(elapsed >= firstText)
+
+        let cursor = try #require(event.seq)
+        let commandID = UUID()
+        let askMessage = SessionMessage(type: "ask.create", sessionId: id, commandId: commandID,
+                                        payload: .object(["text": .string("A companion request with a lost acknowledgment.")]))
+        let command = String(decoding: try JSONEncoder().encode(askMessage), as: UTF8.self)
+        try await socket.send(.string(command))
+        // Wait for the durable effect without reading the acknowledgment from the first socket.
+        let answerDeadline = ContinuousClock.now.advanced(by: .seconds(2))
+        var answers = try await coordinator.answers(sessionId: id)
+        while answers.count < 2, ContinuousClock.now < answerDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+            answers = try await coordinator.answers(sessionId: id)
+        }
+        let recovered = try #require(answers.first(where: { $0.id != answerID }))
+        #expect(recovered.state == .completed)
+        socket.cancel(with: .goingAway, reason: nil)
+
+        let reconnected = client.webSocketTask(with: socketRequest)
+        reconnected.resume()
+        defer { reconnected.cancel(with: .goingAway, reason: nil) }
+        let hello = SessionMessage(type: "client.hello", payload: .object([
+            "sessionId": .string(id.uuidString), "afterSeq": .integer(cursor),
+        ]))
+        try await reconnected.send(.string(String(decoding: try JSONEncoder().encode(hello), as: UTF8.self)))
+        #expect(try await next(on: reconnected).type == "generation.started")
+        let terminal = try await next(on: reconnected)
+        #expect(terminal.type == "generation.terminal")
+        #expect(try terminal.payload.decode(GenerationResult.self).id == recovered.id)
+        #expect(try await next(on: reconnected).type == "session.ready")
+        try await reconnected.send(.string(command))
+        let acknowledgment = try await next(on: reconnected)
+        #expect(acknowledgment.type == "command.ack")
+        #expect(acknowledgment.commandId == commandID)
+        #expect(try acknowledgment.payload.decode(CommandResult.self).generationId == recovered.id)
+        #expect(await coordinator.generationTimings().count == 2)
+
         let grant = try #require(await pairing.devices().first)
         await pairing.revoke(grant.id)
-        await #expect(throws: (any Error).self) { _ = try await socket.receive() }
+        await #expect(throws: (any Error).self) { _ = try await reconnected.receive() }
         #expect(try await request(sessionPath).1.statusCode == 401)
         await server.server.shutdown()
         try await server.asyncShutdown()

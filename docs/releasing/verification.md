@@ -57,6 +57,8 @@ Close the selected call app during a two-track session and verify that the micro
 
 For each phone and network combination, install the exported public CA on the phone using a user-controlled transfer. Compare its SHA-256 fingerprint before trusting it. Open the QR link, compare the approval code on the Mac and phone, and approve the browser. Confirm a denied or revoked browser cannot read the transcript. Issue the same ask before and after a disconnect and inspect history for a single answer. Repeat on shared Wi-Fi and a hotspot that permits peers to reach one another.
 
+The local HTTPS loopback test disconnects before reading an acknowledgment, replays the committed answer after reconnect, and sends the same command ID again. The host returns the original generation ID with no duplicate answer. The Chrome fixture checks that the composer stays disabled during replay, retries the pending command once after readiness, and drops it if the authorized session changes. It also exercises malformed frames and a stalled handshake.
+
 Run the provider checks with credentials configured on the Mac. Use separate sessions for cloud STT with fallback, local STT, OpenAI, and OpenAI-compatible generation. Use synthetic input for screenshot transmission. Record the provider and model, whether streaming and cancellation work, and the observed request outcome. Keep keys and transcripts out of the evidence report.
 
 Before distribution, export timing results and document the reference hardware, device matrix, soak duration, accessibility observations, app checksum, and any failed cases. Run Gatekeeper assessment and install the notarized DMG on a clean supported Mac before publishing the tagged artifacts.
