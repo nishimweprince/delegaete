@@ -49,14 +49,17 @@ public actor Pairing {
     private var grants: [SHA256.Digest: ActiveGrant] = [:]
     private var liveSession: UUID?
     private var revocations: [UUID: [UUID: @Sendable () -> Void]] = [:]
+    private let now: @Sendable () -> ContinuousClock.Instant
 
-    public init() {}
+    public init() { now = { .now } }
+
+    init(now: @escaping @Sendable () -> ContinuousClock.Instant) { self.now = now }
 
     public func invite() throws -> Invitation {
         prune()
         invitations.removeAll()
         let token = try randomToken()
-        invitations[digest(token)] = .now.advanced(by: .seconds(120))
+        invitations[digest(token)] = now().advanced(by: .seconds(120))
         return Invitation(token: token, expiresAt: expiry(after: 120))
     }
 
@@ -72,7 +75,7 @@ public actor Pairing {
         let ticket = try randomToken()
         let code = String(format: "%06d", try randomCode())
         invitations[digest(token)] = nil
-        let deadline = ContinuousClock.now.advanced(by: .seconds(120))
+        let deadline = now().advanced(by: .seconds(120))
         let info = Pending(displayCode: code, deviceLabel: label, expiresAt: expiry(after: 120))
         pending[digest(ticket)] = Record(info: info, deadline: deadline)
         return Exchange(ticket: ticket, displayCode: code, expiresAt: info.expiresAt)
@@ -102,7 +105,7 @@ public actor Pairing {
         pending[digest(ticket)] = nil
         let grant = Grant(id: UUID(), deviceLabel: request.info.deviceLabel,
                           sessionId: liveSession, expiresAt: expiry(after: 8 * 3600))
-        grants[digest(cookie)] = ActiveGrant(grant: grant, deadline: .now.advanced(by: .seconds(8 * 3600)))
+        grants[digest(cookie)] = ActiveGrant(grant: grant, deadline: now().advanced(by: .seconds(8 * 3600)))
         return .approved(cookie: cookie, sessionId: liveSession)
     }
 
@@ -144,8 +147,12 @@ public actor Pairing {
     }
 
     func authorizesSocket(grantID: UUID, sessionID: UUID) -> Bool {
+        socketDeadline(grantID: grantID, sessionID: sessionID) != nil
+    }
+
+    func socketDeadline(grantID: UUID, sessionID: UUID) -> ContinuousClock.Instant? {
         prune()
-        return grants.values.contains { $0.grant.id == grantID && $0.grant.sessionId == sessionID }
+        return grants.values.first { $0.grant.id == grantID && $0.grant.sessionId == sessionID }?.deadline
     }
 
     public func unregisterSocket(grantID: UUID, socketID: UUID) {
@@ -169,7 +176,7 @@ public actor Pairing {
     }
 
     private func prune() {
-        let now = ContinuousClock.now
+        let now = now()
         invitations = invitations.filter { $0.value > now }
         pending = pending.filter { $0.value.deadline > now }
         for id in grants.values.filter({ $0.deadline <= now }).map({ $0.grant.id }) { revoke(id) }

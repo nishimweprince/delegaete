@@ -1,7 +1,8 @@
-import CompanionServer
+@testable import CompanionServer
 import Domain
 import Foundation
 import Generation
+import os
 import Testing
 import Transcription
 
@@ -59,4 +60,49 @@ import Transcription
     #expect(await pairing.validate(cookie: cookie)?.sessionId == id)
     await pairing.setSession(nil)
     #expect(await pairing.validate(cookie: cookie) == nil)
+}
+
+@Test func pairingExpiresInvitationsTicketsAndSocketsAtTheirDeadlines() async throws {
+    let clock = OSAllocatedUnfairLock(initialState: ContinuousClock.now)
+    let closed = OSAllocatedUnfairLock(initialState: 0)
+    let pairing = Pairing(now: { clock.withLock { $0 } })
+
+    let expired = try await pairing.invite()
+    clock.withLock { $0 += .seconds(120) }
+    await #expect(throws: ServiceError.self) {
+        _ = try await pairing.exchange(token: expired.token, deviceLabel: "Fixture phone")
+    }
+
+    let invitation = try await pairing.invite()
+    clock.withLock { $0 += .seconds(119) }
+    let ticket = try await pairing.exchange(token: invitation.token, deviceLabel: "Fixture phone")
+    try await pairing.approve(code: ticket.displayCode)
+    clock.withLock { $0 += .seconds(120) }
+    await #expect(throws: ServiceError.self) { _ = try await pairing.claim(ticket: ticket.ticket) }
+    #expect(await pairing.requests().isEmpty)
+
+    let session = UUID()
+    await pairing.setSession(session)
+    let fresh = try await pairing.invite()
+    let exchange = try await pairing.exchange(token: fresh.token, deviceLabel: "Fixture phone")
+    try await pairing.approve(code: exchange.displayCode)
+    guard case .approved(let cookie, let sessionID) = try await pairing.claim(ticket: exchange.ticket) else {
+        Issue.record("Expected a grant for the active session.")
+        return
+    }
+    #expect(sessionID == session)
+    let grant = try #require(await pairing.validate(cookie: cookie))
+    let deadline = clock.withLock { $0.advanced(by: .seconds(8 * 3600)) }
+    #expect(await pairing.socketDeadline(grantID: grant.id, sessionID: session) == deadline)
+    let socket = UUID()
+    let registered = await pairing.registerSocket(grantID: grant.id, socketID: socket) {
+        closed.withLock { $0 += 1 }
+    }
+    #expect(registered)
+    clock.withLock { $0 = deadline.advanced(by: .milliseconds(-1)) }
+    #expect(await pairing.authorizesSocket(grantID: grant.id, sessionID: session))
+    clock.withLock { $0 = deadline }
+    #expect(await pairing.validate(cookie: cookie) == nil)
+    #expect(await pairing.socketDeadline(grantID: grant.id, sessionID: session) == nil)
+    #expect(closed.withLock { $0 } == 1)
 }

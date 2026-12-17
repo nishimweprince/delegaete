@@ -55,6 +55,8 @@ The crash fixture kills a separate SQLite writer with a committed answer checkpo
 
 The hybrid transcription fixtures cover startup without a Deepgram key and a remote-track cloud disconnect. They verify the new local epoch and recorded gap interval, rejection of stale cloud results, and continued cloud transcription on the microphone track. The cloud-only fixture checks that the configuration still requires a cloud engine.
 
+The pairing expiry fixture advances a monotonic clock across the invitation, approved ticket, and grant deadlines. It checks that grant expiry invalidates the cookie and closes registered sockets. The live socket timer uses the same deadline as grant validation, so a wall-clock adjustment cannot shorten or extend the authorization window.
+
 ## Signed device run
 
 Use an explicitly authorized call with synthetic dialogue. Start with microphone and screen-recording permissions unset. Record the prompt and denial behavior, then grant access and confirm that local and remote utterances appear on the intended tracks. Verify that other applications do not appear in the remote track. Change the audio input and briefly interrupt it. Record the gap, revised source health, and correct label. Take a full-display screenshot using the configured hotkey and confirm that its review state precedes submission. Verify that cancelling review leaves the attachment out of the model request.

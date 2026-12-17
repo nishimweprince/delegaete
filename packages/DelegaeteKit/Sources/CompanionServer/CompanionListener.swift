@@ -264,8 +264,8 @@ final class CompanionRoutes: Sendable {
                     }
                 }
                 group.addTask {
-                    let delay = max(0, grant.expiresAt - Int64(Date().timeIntervalSince1970 * 1000))
-                    try await Task.sleep(for: .milliseconds(delay))
+                    guard let deadline = await self.pairing.socketDeadline(grantID: grant.id, sessionID: sessionId) else { return }
+                    try await ContinuousClock().sleep(until: deadline)
                     await self.pairing.revoke(grant.id)
                 }
                 defer {
