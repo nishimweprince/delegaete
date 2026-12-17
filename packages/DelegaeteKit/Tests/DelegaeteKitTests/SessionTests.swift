@@ -141,6 +141,12 @@ private struct FixtureProvider: GenerationProvider {
         return
     }
     #expect(payload["gaps"] == .array([event.payload]))
+    let expected = try event.payload.decode(AudioGap.self)
+    try await coordinator.transition(.ending, sessionId: id)
+    try await coordinator.transition(.ended, sessionId: id)
+    let reopened = SessionCoordinator(store: try SessionStore(directory: directory))
+    #expect(try await reopened.historicalAudioGaps(sessionId: id) == [expected])
+    #expect(try await reopened.historicalAudioGaps(sessionId: UUID()).isEmpty)
 }
 
 private actor ControlledProvider: GenerationProvider {

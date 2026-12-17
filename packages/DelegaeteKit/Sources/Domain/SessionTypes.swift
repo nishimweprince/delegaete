@@ -81,6 +81,22 @@ public struct TranscriptSegment: Codable, Equatable, Sendable {
     }
 }
 
+public struct AudioGap: Codable, Equatable, Identifiable, Sendable {
+    public let id: UUID
+    public let source: AudioSource
+    public let startMs: Int64
+    public let endMs: Int64
+    public let reason: String
+
+    public init(id: UUID, source: AudioSource, startMs: Int64, endMs: Int64, reason: String) {
+        self.id = id
+        self.source = source
+        self.startMs = startMs
+        self.endMs = endMs
+        self.reason = reason
+    }
+}
+
 public enum GenerationTrigger: String, Codable, Sendable {
     case manual, automatic
 }

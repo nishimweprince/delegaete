@@ -21,6 +21,22 @@ struct VisibleSegment: Identifiable {
     let offset: Int64
     let text: String
     let revision: Int?
+    let gapEnd: Int64?
+
+    init(id: UUID, source: AudioSource, turnId: UUID?, offset: Int64, text: String, revision: Int?, gapEnd: Int64? = nil) {
+        self.id = id
+        self.source = source
+        self.turnId = turnId
+        self.offset = offset
+        self.text = text
+        self.revision = revision
+        self.gapEnd = gapEnd
+    }
+
+    init(gap: AudioGap) {
+        self.init(id: gap.id, source: gap.source, turnId: nil, offset: gap.startMs,
+                  text: "Audio gap", revision: nil, gapEnd: gap.endMs)
+    }
 }
 
 struct VisibleAnswer: Identifiable {
@@ -85,6 +101,15 @@ final class AppModel {
     var history: [StoredSession] = []
     var historyID: String?
     var historicalSegments: [TranscriptSegment] = []
+    private var historicalGaps: [AudioGap] = []
+
+    var historicalTimeline: [VisibleSegment] {
+        let earliest = historyCursor == nil ? nil : historicalSegments.first?.startMs
+        let gaps = historicalGaps.filter { gap in earliest.map { gap.endMs >= $0 } ?? true }
+        return (historicalSegments.map {
+            VisibleSegment(id: $0.id, source: $0.source, turnId: $0.turnId, offset: $0.startMs, text: $0.text, revision: nil)
+        } + gaps.map(VisibleSegment.init(gap:))).sorted { ($0.offset, $0.id.uuidString) < ($1.offset, $1.id.uuidString) }
+    }
     var historicalAnswers: [GenerationResult] = []
     var historicalAttachments: [AttachmentRecord] = []
     var historyCursor: String?
@@ -567,6 +592,7 @@ final class AppModel {
         if !append {
             historicalAnswers = []
             historicalSegments = []
+            historicalGaps = []
             historicalAttachments = []
             historyCursor = nil
         }
@@ -575,9 +601,11 @@ final class AppModel {
             let page = try await coordinator.transcript(sessionId: uuid, before: append ? historyCursor : nil,
                                                         historical: true)
             let answers = try await coordinator.answers(sessionId: uuid)
+            let gaps = append ? historicalGaps : try await coordinator.historicalAudioGaps(sessionId: uuid)
             let attachments = try await attachmentStore?.records(sessionId: uuid) ?? []
             guard historyID == id else { return }
             historicalSegments = page.segments + historicalSegments
+            historicalGaps = gaps
             historyCursor = page.cursor
             historicalAnswers = answers
             historicalAttachments = attachments
@@ -852,14 +880,28 @@ final class AppModel {
             let startMs: Int64
             let text: String
             let revision: Int?
+
+            var visible: VisibleSegment {
+                VisibleSegment(id: id, source: source, turnId: turnId, offset: startMs, text: text, revision: revision)
+            }
         }
         struct Start: Decodable { let id: UUID; let question: String }
         struct Delta: Decodable { let id: UUID; let text: String; let utf8Offset: Int }
-        struct Snapshot: Decodable { let status: SessionStatus }
+        struct Snapshot: Decodable {
+            let status: SessionStatus
+            let transcript: [Transcript]?
+            let partials: [Transcript]?
+            let gaps: [AudioGap]?
+        }
         struct Health: Decodable { let source: AudioSource; let health: SourceHealth }
         switch event.type {
         case "session.snapshot":
-            status = (try? event.payload.decode(Snapshot.self))?.status
+            if let snapshot = try? event.payload.decode(Snapshot.self) {
+                status = snapshot.status
+                segments = ((snapshot.transcript ?? []) + (snapshot.partials ?? [])).map(\.visible)
+                    + (snapshot.gaps ?? []).map(VisibleSegment.init(gap:))
+                sortTimeline()
+            }
         case "session.state":
             if let next = try? event.payload.decode(SessionStatus.self), next.state != .ended { status = next }
         case "source.health":
@@ -871,12 +913,11 @@ final class AppModel {
                 }
             }
         case "transcript.partial", "transcript.final":
-            if let row = try? event.payload.decode(Transcript.self) {
-                let value = VisibleSegment(id: row.id, source: row.source, turnId: row.turnId, offset: row.startMs,
-                                           text: row.text, revision: row.revision)
-                if let index = segments.firstIndex(where: { $0.id == value.id }) { segments[index] = value }
-                else { segments.append(value) }
-                segments.sort { ($0.offset, $0.id.uuidString) < ($1.offset, $1.id.uuidString) }
+            if let row = try? event.payload.decode(Transcript.self) { upsertTimeline(row.visible) }
+        case "transcript.gap":
+            if let gap = try? event.payload.decode(AudioGap.self) {
+                segments.removeAll { $0.source == gap.source && $0.revision != nil }
+                upsertTimeline(VisibleSegment(gap: gap))
             }
         case "generation.started":
             if let item = try? event.payload.decode(Start.self) { activeAnswer = VisibleAnswer(id: item.id, text: "", question: item.question) }
@@ -890,6 +931,16 @@ final class AppModel {
             }
         default: break
         }
+    }
+
+    private func upsertTimeline(_ row: VisibleSegment) {
+        if let index = segments.firstIndex(where: { $0.id == row.id }) { segments[index] = row }
+        else { segments.append(row) }
+        sortTimeline()
+    }
+
+    private func sortTimeline() {
+        segments.sort { ($0.offset, $0.id.uuidString) < ($1.offset, $1.id.uuidString) }
     }
 
     private func resetLiveView() {

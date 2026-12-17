@@ -321,13 +321,10 @@ public actor SessionCoordinator {
             if source == .remote { try closeTurn(complete: false, allowAutomatic: false) }
             partials = partials.filter { $0.value.segment.source != source }
             let event = try store.database.write { db in
-                let id = UUID().uuidString
+                let gap = AudioGap(id: UUID(), source: source, startMs: startMs, endMs: endMs, reason: reason)
                 try db.execute(sql: "INSERT INTO audio_gap VALUES(?,?,?,?,?,?)",
-                               arguments: [id, sessionId.uuidString, source.rawValue, startMs, endMs, reason])
-                return try SessionStore.appendEvent(db, sessionId: sessionId, type: "transcript.gap", payload: .object([
-                    "id": .string(id), "source": .string(source.rawValue), "startMs": .integer(startMs),
-                    "endMs": .integer(endMs), "reason": .string(reason),
-                ]))
+                               arguments: [gap.id.uuidString, sessionId.uuidString, source.rawValue, startMs, endMs, reason])
+                return try SessionStore.appendEvent(db, sessionId: sessionId, type: "transcript.gap", payload: .encode(gap))
             }
             publish(event)
         } catch {
@@ -423,14 +420,7 @@ public actor SessionCoordinator {
                 """, arguments: [key]).reversed().map { row -> JSONValue in
                     .object(["id": .string(row["id"]), "state": .string(row["state"]), "text": .string(row["answer_text"])])
                 }
-            let gaps = try Row.fetchAll(db, sql: """
-                SELECT id,source,start_ms,end_ms,reason FROM audio_gap
-                WHERE session_id=? ORDER BY start_ms DESC,id DESC LIMIT 100
-                """, arguments: [key]).reversed().map { row -> JSONValue in
-                    .object(["id": .string(row["id"]), "source": .string(row["source"]),
-                             "startMs": .integer(row["start_ms"]), "endMs": .integer(row["end_ms"]),
-                             "reason": .string(row["reason"])])
-                }
+            let gaps = try Self.gaps(db, sessionId: sessionId, recentLimit: 100).map { try JSONValue.encode($0) }
             var payload: [String: JSONValue] = [
                 "gaps": .array(Self.boundedTail(gaps, maxBytes: 24 * 1024)),
                 "status": try .encode(Self.status(live)), "transcript": .array(visibleSegments),
@@ -467,6 +457,26 @@ public actor SessionCoordinator {
         } else { cursor = nil }
         return try store.database.read { db in
             try Self.segments(db, sessionId: sessionId, cursor: cursor, limit: min(max(1, limit), 100))
+        }
+    }
+
+    public func historicalAudioGaps(sessionId: UUID) throws -> [AudioGap] {
+        try store.database.read { db in
+            try Self.gaps(db, sessionId: sessionId)
+        }
+    }
+
+    private static func gaps(_ db: Database, sessionId: UUID, recentLimit: Int? = nil) throws -> [AudioGap] {
+        let sql = """
+            SELECT id,source,start_ms,end_ms,reason FROM audio_gap
+            WHERE session_id=? ORDER BY start_ms DESC,id DESC
+            \(recentLimit == nil ? "" : "LIMIT ?")
+            """
+        var arguments: StatementArguments = [sessionId.uuidString]
+        if let recentLimit { arguments += [recentLimit] }
+        return try Row.fetchAll(db, sql: sql, arguments: arguments).reversed().compactMap { row in
+            guard let id = UUID(uuidString: row["id"]), let source = AudioSource(rawValue: row["source"]) else { return nil }
+            return AudioGap(id: id, source: source, startMs: row["start_ms"], endMs: row["end_ms"], reason: row["reason"])
         }
     }
 

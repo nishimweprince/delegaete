@@ -182,18 +182,7 @@ struct MainView: View {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 12) {
                             Text("Transcript").font(.headline)
-                            ForEach(model.segments) { row in
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text("\(row.source == .local ? "Microphone" : "Call") · \(timestamp(row.offset))")
-                                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                                    Text(row.text).textSelection(.enabled).foregroundStyle(row.revision == nil ? .primary : .secondary)
-                                    if let turn = row.turnId {
-                                        Button("Ask About Turn") { Task { await model.ask(AskInput(turnId: turn)) } }
-                                            .buttonStyle(.link)
-                                            .disabled(model.storageUnavailable)
-                                    }
-                                }
-                            }
+                            ForEach(model.segments) { transcriptRow($0, canAsk: true) }
                         }.frame(maxWidth: .infinity, alignment: .leading).padding()
                     }.frame(minWidth: 250)
                     ScrollView {
@@ -285,13 +274,7 @@ struct MainView: View {
                         if model.historyCursor != nil {
                             Button("Load Earlier Transcript") { Task { await model.loadHistory(model.historyID, append: true) } }
                         }
-                        ForEach(model.historicalSegments, id: \.id) { row in
-                            VStack(alignment: .leading) {
-                                Text("\(row.source == .local ? "Microphone" : "Call") · \(timestamp(row.startMs))")
-                                    .font(.caption).foregroundStyle(.secondary)
-                                Text(row.text).textSelection(.enabled)
-                            }
-                        }
+                        ForEach(model.historicalTimeline) { transcriptRow($0, canAsk: false) }
                         ForEach(model.historicalAnswers, id: \.id) { answerView($0) }
                         ForEach(model.historicalAttachments) { attachment in
                             HStack {
@@ -391,6 +374,28 @@ struct MainView: View {
             } message: { Text("Remove the previous CA from paired phones’ certificate settings before installing the replacement.") }
     }
 
+    private func transcriptRow(_ row: VisibleSegment, canAsk: Bool) -> some View {
+        let source = row.source == .local ? "Microphone" : "Call"
+        let time = row.gapEnd.map {
+            "\(timestamp(row.offset, includeMilliseconds: true))–\(timestamp($0, includeMilliseconds: true))"
+        } ?? timestamp(row.offset)
+        return VStack(alignment: .leading, spacing: 3) {
+            Text("\(source) · \(time)")
+                .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            if row.gapEnd != nil {
+                Label(row.text, systemImage: "waveform.slash")
+                    .foregroundStyle(.secondary)
+            } else {
+                Text(row.text).textSelection(.enabled).foregroundStyle(row.revision == nil ? .primary : .secondary)
+                if canAsk, let turn = row.turnId {
+                    Button("Ask About Turn") { Task { await model.ask(AskInput(turnId: turn)) } }
+                        .buttonStyle(.link)
+                        .disabled(model.storageUnavailable)
+                }
+            }
+        }
+    }
+
     private func answerView(_ answer: Session.GenerationResult) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(answer.state == .completed ? "Answer" : "Answer \(answer.state.rawValue)").font(.subheadline.bold())
@@ -399,9 +404,10 @@ struct MainView: View {
         }
     }
 
-    private func timestamp(_ ms: Int64) -> String {
+    private func timestamp(_ ms: Int64, includeMilliseconds: Bool = false) -> String {
         let total = ms / 1000
-        return "\(total / 60):\(String(format: "%02lld", total % 60))"
+        let time = "\(total / 60):\(String(format: "%02lld", total % 60))"
+        return includeMilliseconds ? time + String(format: ".%03lld", ms % 1000) : time
     }
 
     private func qrImage(_ url: URL) -> NSImage? {
