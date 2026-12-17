@@ -45,6 +45,8 @@ The Mac live transcript and saved history display each capture gap with its sour
 
 The MLX worker fixtures simulate a stall before the first text and a stall after partial output. Both cases terminate the worker and return a retryable timeout. Partial text remains available to the session coordinator.
 
+The crash fixture kills a separate SQLite writer with a committed answer checkpoint in the WAL and a second update still in an open transaction. Launch recovery restores the checkpoint in history, marks the session and answer as interrupted, disables automation, and discards the open transaction. The deletion fixture reopens a store with a pending deletion and verifies that launch recovery removes both the hidden database records and managed attachment files.
+
 ## Signed device run
 
 Use an explicitly authorized call with synthetic dialogue. Start with microphone and screen-recording permissions unset. Record the prompt and denial behavior, then grant access and confirm that local and remote utterances appear on the intended tracks. Verify that other applications do not appear in the remote track. Change the audio input and briefly interrupt it. Record the gap, revised source health, and correct label. Take a full-display screenshot using the configured hotkey and confirm that its review state precedes submission. Verify that cancelling review leaves the attachment out of the model request.

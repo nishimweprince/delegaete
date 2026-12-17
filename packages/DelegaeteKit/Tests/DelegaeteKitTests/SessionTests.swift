@@ -1,3 +1,4 @@
+import Darwin
 import Domain
 import Foundation
 import GRDB
@@ -70,10 +71,100 @@ private struct FixtureProvider: GenerationProvider {
     #expect(try await attachments.load(row.id, sessionId: id).record.state == "ready_ocr")
     let folder = store.attachmentDirectory.appending(path: id.uuidString)
     #expect(FileManager.default.fileExists(atPath: folder.path))
-    try await store.recover()
-    try await store.deleteSession(id)
+    try await coordinator.transition(.ending, sessionId: id)
+    try await coordinator.transition(.ended, sessionId: id)
+    try await store.database.write { db in
+        try db.execute(sql: "UPDATE session SET deletion_pending = 1 WHERE id = ?", arguments: [id.uuidString])
+    }
+    #expect(try await store.history().isEmpty)
+    let reopened = try SessionStore(directory: directory)
+    try await reopened.recover()
     #expect(!FileManager.default.fileExists(atPath: folder.path))
-    #expect(try await attachments.records(sessionId: id).isEmpty)
+    #expect(try await AttachmentStore(store: reopened).records(sessionId: id).isEmpty)
+    let remaining = try await reopened.database.read { db in
+        try Int.fetchOne(db, sql: "SELECT count(*) FROM session WHERE id = ?", arguments: [id.uuidString])
+    }
+    #expect(remaining == 0)
+}
+
+@Test(.timeLimit(.minutes(1)))
+func abruptWriterExitPreservesCommittedCheckpointAndRollsBackOpenTransaction() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let (session, generation) = try await seedInterruptedGeneration(in: directory)
+
+    let writer = Process()
+    let input = Pipe()
+    writer.executableURL = URL(filePath: "/usr/bin/sqlite3")
+    writer.currentDirectoryURL = directory
+    writer.arguments = ["-batch", "-bail", "Delegaete.sqlite"]
+    writer.standardInput = input
+    writer.standardOutput = FileHandle.nullDevice
+    let ready = directory.appending(path: "writer-ready")
+    try writer.run()
+    defer {
+        if writer.isRunning { _ = kill(writer.processIdentifier, SIGKILL) }
+        writer.waitUntilExit()
+    }
+    let sql = """
+        PRAGMA wal_autocheckpoint = 0;
+        BEGIN IMMEDIATE;
+        UPDATE generation SET answer_text = 'Committed checkpoint' WHERE id = '\(generation.uuidString)';
+        COMMIT;
+        BEGIN IMMEDIATE;
+        UPDATE generation SET answer_text = 'Uncommitted text' WHERE id = '\(generation.uuidString)';
+        .output writer-ready
+        SELECT answer_text FROM generation WHERE id = '\(generation.uuidString)';
+        .output stdout
+
+        """
+    let sink = input.fileHandleForWriting
+    try sink.write(contentsOf: Data(sql.utf8))
+    try await waitUntil { (try? String(contentsOf: ready, encoding: .utf8)) == "Uncommitted text\n" }
+    try #require(writer.isRunning)
+    try #require(kill(writer.processIdentifier, SIGKILL) == 0)
+    try sink.close()
+    writer.waitUntilExit()
+    #expect(writer.terminationReason == .uncaughtSignal)
+    #expect(writer.terminationStatus == SIGKILL)
+    let wal = directory.appending(path: "Delegaete.sqlite-wal")
+    let walSize = try #require(wal.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+    #expect(walSize > 32)
+
+    let reopened = try SessionStore(directory: directory)
+    try await reopened.recover()
+    let history = try await reopened.history()
+    let recoveredSession = try #require(history.first)
+    #expect(history.count == 1)
+    #expect(recoveredSession.id == session.uuidString)
+    #expect(recoveredSession.state == .interrupted)
+    #expect(!recoveredSession.autoEnabled)
+    #expect(recoveredSession.endedAt != nil)
+    let results = try await SessionCoordinator(store: reopened).answers(sessionId: session)
+    let result = try #require(results.first)
+    #expect(results.count == 1)
+    #expect(result.id == generation)
+    #expect(result.state == .interrupted)
+    #expect(result.text == "Committed checkpoint")
+    try await reopened.recover()
+    #expect(try await reopened.history().first?.endedAt == recoveredSession.endedAt)
+}
+
+private func seedInterruptedGeneration(in directory: URL) async throws -> (UUID, UUID) {
+    let store = try SessionStore(directory: directory)
+    let coordinator = SessionCoordinator(store: store)
+    let session = try await coordinator.begin(.init(profileName: "Synthetic", configuration: "{}", consent: true,
+                                                    automatic: false, manualOnly: true, provider: "fixture", model: "fixture"))
+    try await coordinator.transition(.active, sessionId: session)
+    let generation = UUID()
+    try await store.database.write { db in
+        try db.execute(sql: "UPDATE session SET auto_enabled = 1 WHERE id = ?", arguments: [session.uuidString])
+        try db.execute(sql: """
+            INSERT INTO generation(id,session_id,trigger,question_text,provider,model,state,answer_text,provenance_json,started_at)
+            VALUES (?,?,'manual','Fixture question','fixture','fixture','running','','{}',?)
+            """, arguments: [generation.uuidString, session.uuidString, SessionStore.timestamp()])
+    }
+    return (session, generation)
 }
 
 @Test func dualTrackReplayDoesNotRepeatAutomaticDispatch() async throws {
