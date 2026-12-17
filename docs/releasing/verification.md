@@ -18,7 +18,7 @@ The Git source and release destination is the [Delegaete repository](https://git
 
 The available arm64 host uses Command Line Tools. The build script can create an ad hoc development bundle for local launch checks in this environment. Developer ID signing, notarization, Xcode UI tests, physical phone trust and hotspot checks, live provider smoke tests, and the reference-hardware benchmark require the corresponding external prerequisites.
 
-The development host built the companion and native bridge, passed the Swift and companion test suites, and launched an ad hoc arm64 app into an isolated SQLite store. Silero and Whisper detected and transcribed both synthetic tracks. The development host has no valid code-signing identity. These development checks leave the signed release, phone, live service, and reference performance rows open. The loopback test uses an ephemeral CA to verify real HTTPS cookie pairing, Origin rejection, a WSS snapshot, live gap delivery, and socket closure on revocation. Browser and Swift tests verify that a canonical snapshot retains recorded gaps. The provider fixtures verify OpenAI request serialization with storage disabled, image bytes in both adapters, and OpenAI-compatible streaming over loopback HTTP. They also cover model discovery, throttling, redirect rejection, manual preemption, and cancellation that preserves visible text. A disposable SQLite database with a fixed page limit verifies that an exhausted write emits a storage error, leaves the failed transcript uncommitted, and fences later capture callbacks. The user can close the session after storage becomes available.
+The development host built the companion and native bridge, passed the Swift and companion test suites, and launched an ad hoc arm64 app into an isolated SQLite store. Silero and Whisper detected and transcribed both synthetic tracks. The development host has no valid code-signing identity. The initial hosted CI passed the unsigned Xcode build and the repository test suites. [Initial hosted CI](https://github.com/nishimweprince/delegaete/actions/runs/50056730628) These development checks leave the signed release, phone, live service, and reference performance rows open. The loopback test uses an ephemeral CA to verify real HTTPS cookie pairing, Origin rejection, a WSS snapshot, live gap delivery, and socket closure on revocation. Browser and Swift tests verify that a canonical snapshot retains recorded gaps. The provider fixtures verify OpenAI request serialization with storage disabled, image bytes in both adapters, and OpenAI-compatible streaming over loopback HTTP. They also cover model discovery, throttling, redirect rejection, manual preemption, and cancellation that preserves visible text. A disposable SQLite database with a fixed page limit verifies that an exhausted write emits a storage error, leaves the failed transcript uncommitted, and fences later capture callbacks. The user can close the session after storage becomes available.
 
 ## Signed device run
 
@@ -29,3 +29,15 @@ For each phone and network combination, install the exported public CA on the ph
 Run the provider checks with credentials configured on the Mac. Use separate sessions for cloud STT with fallback, local STT, OpenAI, and OpenAI-compatible generation. Use synthetic input for screenshot transmission. Record the provider and model, whether streaming and cancellation work, and the observed request outcome. Keep keys and transcripts out of the evidence report.
 
 Before distribution, export timing results and document the reference hardware, device matrix, soak duration, accessibility observations, app checksum, and any failed cases. Run Gatekeeper assessment and install the notarized DMG on a clean supported Mac before publishing the tagged artifacts.
+
+## Companion browser smoke test
+
+Run this from the repository root with Google Chrome installed. Set `DELEGAETE_CHROME_PATH` to use a different Chrome executable.
+
+```sh
+pnpm --dir apps/companion build
+npm install --prefix .build/companion-browser-check --no-audit --no-fund playwright@1.58.2 @axe-core/playwright@4.11.1
+node fixtures/companion/chrome-smoke.mjs
+```
+
+The fixture uses a 375 × 667 emulated phone viewport and a synthetic session. It verifies history paging from a byte-limited snapshot, keyboard activation and focus after loading the last page, keyboard switching between tabs, and horizontal layout at the largest text size. It also runs axe checks tagged WCAG 2.0 A/AA and WCAG 2.1 AA in light and dark modes. Physical Safari and Chrome pairing and manual assistive-technology checks remain release gates.

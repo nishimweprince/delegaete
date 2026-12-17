@@ -109,11 +109,11 @@ function App() {
   const [pane, setPane] = useState("transcript");
   const [theme, setTheme] = useState("system");
   const [size, setSize] = useState("regular");
-  const [older, setOlder] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [jump, setJump] = useState(false);
   const client = useRef<Companion | null>(null);
   const scroller = useRef<HTMLElement | null>(null);
+  const earlierButton = useRef<HTMLButtonElement | null>(null);
   const atTail = useRef(true);
   const lastPaint = useRef<string | null>(null);
   const restore = useRef<{ height: number; top: number } | null>(null);
@@ -133,7 +133,7 @@ function App() {
   const { connection, activity, pending, announcement, error } = view;
   const session = activity.status;
   const sessionId = session?.id;
-  useEffect(() => { setOlder(true); setDraft(""); }, [sessionId]);
+  useEffect(() => { setDraft(""); }, [sessionId]);
   useLayoutEffect(() => {
     const node = scroller.current;
     if (!node) return;
@@ -214,7 +214,7 @@ function App() {
           <Tabs.Trigger value="transcript">Transcript</Tabs.Trigger>
           <Tabs.Trigger value="answers">Answers{activity.active && <span className="active-tab-dot" aria-label="Streaming" />}</Tabs.Trigger>
         </Tabs.List>
-        <main ref={scroller} className="scrollbox" onScroll={(event) => {
+        <main ref={scroller} className="scrollbox" tabIndex={-1} aria-label="Session content" onScroll={(event) => {
           const node = event.currentTarget;
           atTail.current = node.scrollHeight - node.scrollTop - node.clientHeight < 36;
           setJump(!atTail.current);
@@ -223,11 +223,16 @@ function App() {
             <div className="sources" aria-label="Audio sources">
               <span>Call · {session.sources.remote ?? "off"}</span><span>Microphone · {session.sources.local ?? "off"}</span>
             </div>
-            {older && activity.finals.length >= 100 && <Button disabled={loadingOlder || !ready} onClick={async () => {
-              const node = scroller.current;
-              if (node) restore.current = { height: node.scrollHeight, top: node.scrollTop };
+            {activity.hasEarlierTranscript && <Button ref={earlierButton} aria-disabled={loadingOlder} disabled={!ready} onClick={async () => {
+              if (loadingOlder) return;
               setLoadingOlder(true);
-              setOlder(await client.current?.older() ?? false);
+              await client.current?.older((hasMore) => {
+                const node = scroller.current;
+                if (node) {
+                  restore.current = { height: node.scrollHeight, top: node.scrollTop };
+                  if (!hasMore && document.activeElement === earlierButton.current) node.focus({ preventScroll: true });
+                }
+              });
               setLoadingOlder(false);
             }}>Load earlier transcript</Button>}
             {!transcript.length && <p className="empty-note">{session.manualOnly ? "This session uses typed questions." : "Speech appears here when capture receives audio."}</p>}

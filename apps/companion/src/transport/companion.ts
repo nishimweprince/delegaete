@@ -41,7 +41,6 @@ export class Companion {
   private attempts = 0;
   private stopped = false;
   private canonical = false;
-  private before?: string;
 
   constructor(private readonly notify: (view: CompanionView) => void) {}
 
@@ -125,7 +124,6 @@ export class Companion {
           socket.close(1000, "Resync");
           return;
         }
-        if (event.type === "session.snapshot") this.before = undefined;
         if (event.type === "session.ready") {
           this.canonical = true;
           this.attempts = 0;
@@ -193,21 +191,29 @@ export class Companion {
     }
   }
 
-  async older() {
-    const sessionId = this.view.activity.status?.id;
-    if (!this.canonical || !sessionId) return false;
-    const url = "session/transcript?limit=100" + (this.before ? "&before=" + encodeURIComponent(this.before) : "");
+  async older(beforeMerge?: (hasMore: boolean) => void) {
+    const { activity } = this.view;
+    const sessionId = activity.status?.id;
+    const socket = this.socket;
+    if (!this.canonical || !sessionId || !activity.hasEarlierTranscript) return;
+    const cursor = activity.transcriptCursor;
+    const path = "session/transcript?limit=100" + (cursor ? "&before=" + encodeURIComponent(cursor) : "");
     try {
-      const response = await api(url, undefined, this.controller.signal);
+      const response = await api(path, undefined, this.controller.signal);
       if (!response.ok) throw Error(await readError(response));
       const page = await response.json() as TranscriptPage;
-      if (this.view.activity.status?.id !== sessionId || !this.canonical) return false;
-      this.before = page.cursor;
-      this.change({ activity: { ...this.view.activity, finals: mergeSegments(page.segments, this.view.activity.finals) } });
-      return page.hasMore;
+      const current = this.view.activity;
+      if (!this.canonical || this.socket !== socket || current.status?.id !== sessionId ||
+          current.transcriptCursor !== cursor || !current.hasEarlierTranscript) return;
+      beforeMerge?.(page.hasMore);
+      this.change({ activity: {
+        ...current,
+        finals: mergeSegments(page.segments, current.finals),
+        transcriptCursor: page.cursor ?? null,
+        hasEarlierTranscript: page.hasMore,
+      } });
     } catch (error) {
       this.change({ error: error instanceof Error ? error.message : "Transcript history is unavailable." });
-      return true;
     }
   }
 
@@ -226,7 +232,6 @@ export class Companion {
 
   private forget() {
     this.pending = null;
-    this.before = undefined;
     this.canonical = false;
     this.change({ activity: emptyActivity, pending: false, announcement: "" });
   }

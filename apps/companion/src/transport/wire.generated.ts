@@ -87,6 +87,8 @@ export interface Snapshot {
     activeAnswer: AnswerPrefix | null;
     cursor: Cursor;
     gaps?: AudioGap[];
+    transcriptCursor?: string | null;
+    hasEarlierTranscript?: boolean;
     partials?: TranscriptSegment[];
   };
 }

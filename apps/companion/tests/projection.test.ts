@@ -54,3 +54,20 @@ test("a persisted audio gap keeps its identity after a canonical resync", () => 
   assert.equal(validate(canonical), true, JSON.stringify(validate.errors));
   assert.deepEqual(project(replay, canonical)?.gaps, replay.gaps);
 });
+
+test("a byte-limited snapshot advertises earlier transcript even with few visible segments", () => {
+  const snapshot = fixture[1];
+  assert.equal(snapshot.type, "session.snapshot");
+  if (snapshot.type !== "session.snapshot") throw new Error("Missing snapshot fixture");
+  const incoming = {
+    ...snapshot,
+    payload: { ...snapshot.payload, transcriptCursor: "older-rows", hasEarlierTranscript: true },
+  };
+  const validate = new Ajv({ strict: false }).compile(schema);
+  assert.equal(validate(incoming), true, JSON.stringify(validate.errors));
+  const state = project(emptyActivity, incoming)!;
+  assert.equal(state.transcriptCursor, "older-rows");
+  assert.equal(state.hasEarlierTranscript, true);
+  assert.equal(project(state, fixture[2])?.transcriptCursor, "older-rows");
+  assert.equal(project(state, snapshot)?.hasEarlierTranscript, false);
+});

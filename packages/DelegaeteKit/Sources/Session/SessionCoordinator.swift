@@ -412,7 +412,11 @@ public actor SessionCoordinator {
                     return messages
                 }
             }
-            let segments = try Self.segments(db, sessionId: sessionId, cursor: nil, limit: 100).segments
+            let transcript = try Self.segments(db, sessionId: sessionId, cursor: nil, limit: 100)
+            let visibleSegments = try Self.boundedTail(transcript.segments.map { .object(try Self.segmentPayload($0)) }, maxBytes: 156 * 1024)
+            let earlier = transcript.hasMore || visibleSegments.count < transcript.segments.count
+            let oldestVisible = transcript.segments.suffix(visibleSegments.count).first
+            let transcriptCursor = try (earlier ? oldestVisible : nil).map { try Self.encodeCursor(sessionId: sessionId, segment: $0) }
             let answers = try Row.fetchAll(db, sql: """
                 SELECT id,state,answer_text FROM generation WHERE session_id=? AND state<>'running'
                 ORDER BY started_at DESC,id DESC LIMIT 8
@@ -429,7 +433,8 @@ public actor SessionCoordinator {
                 }
             var payload: [String: JSONValue] = [
                 "gaps": .array(Self.boundedTail(gaps, maxBytes: 24 * 1024)),
-                "status": try .encode(Self.status(live)), "transcript": try .array(Self.boundedTail(segments.map { .object(try Self.segmentPayload($0)) }, maxBytes: 156 * 1024)),
+                "status": try .encode(Self.status(live)), "transcript": .array(visibleSegments),
+                "transcriptCursor": transcriptCursor.map(JSONValue.string) ?? .null, "hasEarlierTranscript": .bool(earlier),
                 "answers": .array(Self.boundedTail(Array(answers), maxBytes: 156 * 1024)), "activeAnswer": active.map(Self.prefix) ?? .null,
                 "cursor": .integer(seq),
             ]
@@ -503,10 +508,13 @@ public actor SessionCoordinator {
                                      text: row["text"], confidence: row["confidence"])
         }
         let more = rows.count > limit
-        let page = try (more ? values.first : nil).map {
-            try JSONEncoder().encode(SegmentCursor(sessionId: sessionId, startMs: $0.startMs, id: $0.id)).base64EncodedString()
-        }
+        let page = try (more ? values.first : nil).map { try encodeCursor(sessionId: sessionId, segment: $0) }
         return TranscriptPage(segments: values, cursor: page, hasMore: more)
+    }
+
+    private static func encodeCursor(sessionId: UUID, segment: TranscriptSegment) throws -> String {
+        let cursor = SegmentCursor(sessionId: sessionId, startMs: segment.startMs, id: segment.id)
+        return try JSONEncoder().encode(cursor).base64EncodedString()
     }
 
     private func updateHealth(_ source: AudioSource, _ health: SourceHealth, code: String?, sessionId: UUID) throws {

@@ -3,6 +3,8 @@ import type { AudioGap, GenerationResult, SessionStatus, TranscriptSegment, Wire
 export type Activity = {
   status: SessionStatus | null;
   cursor: number | null;
+  transcriptCursor: string | null;
+  hasEarlierTranscript: boolean;
   finals: TranscriptSegment[];
   partials: TranscriptSegment[];
   gaps: (AudioGap & { key: string })[];
@@ -11,7 +13,7 @@ export type Activity = {
 };
 
 export const emptyActivity: Activity = {
-  status: null, cursor: null, finals: [], partials: [], gaps: [], answers: [], active: null,
+  status: null, cursor: null, transcriptCursor: null, hasEarlierTranscript: false, finals: [], partials: [], gaps: [], answers: [], active: null,
 };
 
 export function mergeSegments(left: TranscriptSegment[], right: TranscriptSegment[]) {
@@ -26,6 +28,8 @@ export function project(state: Activity, event: WireMessage): Activity | null {
     return {
       status: event.payload.status,
       cursor: event.payload.cursor,
+      transcriptCursor: event.payload.transcriptCursor ?? null,
+      hasEarlierTranscript: event.payload.hasEarlierTranscript ?? event.payload.transcript.length >= 100,
       finals: event.payload.transcript,
       partials: event.payload.partials ?? [],
       gaps: (event.payload.gaps ?? []).map((gap, index) => ({ ...gap, key: gap.id ?? `snapshot-${index}` })),

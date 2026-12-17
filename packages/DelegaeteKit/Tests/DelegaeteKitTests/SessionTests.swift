@@ -272,3 +272,39 @@ func diskFullStopsLiveWritesUntilExplicitSessionClose() async throws {
     try await coordinator.transition(.ended, sessionId: id)
     #expect(try await store.history().first?.state == .ended)
 }
+
+@Test func snapshotCursorStartsBeforeTheOldestVisibleSegment() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = try SessionStore(directory: directory)
+    let coordinator = SessionCoordinator(store: store)
+    let id = try await coordinator.begin(SessionStart(profileName: "History", configuration: "{}", consent: true,
+                                                       automatic: false, manualOnly: true, provider: "", model: ""))
+    try await coordinator.transition(.active, sessionId: id)
+
+    let epoch = UUID()
+    let ids = (0..<5).map { _ in UUID() }
+    for (index, segmentID) in ids.prefix(4).enumerated() {
+        let start = Int64(index * 100)
+        await coordinator.receive(.final(.init(id: segmentID, turnId: nil, source: .local, sourceEpoch: epoch,
+                                              startMs: start, endMs: start + 90, text: String(repeating: "x", count: 80_000))),
+                                  sessionId: id)
+    }
+    let initial = try await coordinator.subscribe(sessionId: id).initial
+    let snapshot = try #require(initial.first)
+    struct TranscriptSnapshot: Decodable {
+        let transcript: [TranscriptSegment]
+        let transcriptCursor: String?
+        let hasEarlierTranscript: Bool
+    }
+    let payload = try snapshot.payload.decode(TranscriptSnapshot.self)
+    #expect(payload.transcript.map(\.id) == [ids[3]])
+    #expect(payload.hasEarlierTranscript)
+    let cursor = try #require(payload.transcriptCursor)
+
+    await coordinator.receive(.final(.init(id: ids[4], turnId: nil, source: .local, sourceEpoch: epoch,
+                                          startMs: 400, endMs: 490, text: "Arrived after the snapshot")), sessionId: id)
+    let page = try await coordinator.transcript(sessionId: id, before: cursor)
+    #expect(page.segments.map(\.id) == Array(ids.prefix(3)))
+    #expect(!page.hasMore)
+}
