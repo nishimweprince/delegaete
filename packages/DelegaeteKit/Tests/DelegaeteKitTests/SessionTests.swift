@@ -119,6 +119,79 @@ struct FixtureProvider: GenerationProvider {
     #expect(remaining == 0)
 }
 
+@Test func failedAttachmentWritesLeaveNoFilesOrReviewRecord() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let files = FileManager.default
+    defer { try? files.removeItem(at: directory) }
+    let store = try SessionStore(directory: directory)
+    let coordinator = SessionCoordinator(store: store)
+    let session = try await coordinator.begin(.init(profileName: "Attachments", configuration: "{}", consent: true,
+                                                    automatic: false, manualOnly: true, provider: "", model: ""))
+    try await coordinator.transition(.active, sessionId: session)
+    let attachments = AttachmentStore(store: store)
+    let folder = store.attachmentDirectory.appending(path: session.uuidString)
+    let image = Data([1, 2, 3])
+    let preview = Data([4, 5])
+
+    // Prevent creation of the session folder without relying on host filesystem permissions.
+    try Data().write(to: folder)
+    await #expect(throws: CocoaError.self) {
+        _ = try await attachments.insert(sessionId: session, image: image, preview: preview, ocr: "Synthetic")
+    }
+    #expect(try await attachments.records(sessionId: session).isEmpty)
+    try files.removeItem(at: folder)
+
+    // Reject the insert after both atomic file writes have completed.
+    try await store.database.write { db in
+        try db.execute(sql: """
+            CREATE TRIGGER fixture_reject_attachment BEFORE INSERT ON attachment
+            BEGIN SELECT RAISE(ABORT, 'fixture rejected attachment'); END
+            """)
+    }
+    await #expect(throws: DatabaseError.self) {
+        _ = try await attachments.insert(sessionId: session, image: image, preview: preview, ocr: "Synthetic")
+    }
+    #expect(try files.contentsOfDirectory(atPath: folder.path).isEmpty)
+    #expect(try await attachments.records(sessionId: session).isEmpty)
+
+    try await store.database.write { db in try db.execute(sql: "DROP TRIGGER fixture_reject_attachment") }
+    let saved = try await attachments.insert(sessionId: session, image: image, preview: preview, ocr: "Synthetic")
+    let content = try await attachments.load(saved.id, sessionId: session)
+    #expect(content.record.state == "review")
+    #expect(content.image == image)
+    #expect(content.preview == preview)
+    #expect(try await attachments.records(sessionId: session).map(\.id) == [saved.id])
+}
+
+@Test func startupReconcilesMissingAndOrphanedAttachmentFiles() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let files = FileManager.default
+    defer { try? files.removeItem(at: directory) }
+    let store = try SessionStore(directory: directory)
+    let coordinator = SessionCoordinator(store: store)
+    let session = try await coordinator.begin(.init(profileName: "Attachments", configuration: "{}", consent: true,
+                                                    automatic: false, manualOnly: true, provider: "", model: ""))
+    try await coordinator.transition(.active, sessionId: session)
+    let attachments = AttachmentStore(store: store)
+    let healthy = try await attachments.insert(sessionId: session, image: Data([1]), preview: Data([2]), ocr: "Healthy")
+    let incomplete = try await attachments.insert(sessionId: session, image: Data([3]), preview: Data([4]), ocr: "Incomplete")
+    let folder = store.attachmentDirectory.appending(path: session.uuidString)
+    let orphan = folder.appending(path: "\(UUID().uuidString).jpg")
+    try Data([5]).write(to: orphan)
+    try files.removeItem(at: folder.appending(path: "\(incomplete.id.uuidString)-preview.jpg"))
+
+    let reopened = try SessionStore(directory: directory)
+    try await reopened.recover()
+    let restored = AttachmentStore(store: reopened)
+    let records = try await restored.records(sessionId: session)
+    #expect(records.first(where: { $0.id == incomplete.id })?.state == "missing")
+    await #expect(throws: ServiceError.self) {
+        _ = try await restored.load(incomplete.id, sessionId: session)
+    }
+    #expect(!files.fileExists(atPath: orphan.path))
+    #expect(try await restored.load(healthy.id, sessionId: session).preview == Data([2]))
+}
+
 @Test(.timeLimit(.minutes(1)))
 func abruptWriterExitPreservesCommittedCheckpointAndRollsBackOpenTransaction() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
