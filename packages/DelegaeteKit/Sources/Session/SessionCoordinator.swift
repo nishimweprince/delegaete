@@ -253,6 +253,13 @@ public actor SessionCoordinator {
 
     public func status() -> SessionStatus? { live.map(Self.status) }
 
+    public func pauseCaptureForSystem() throws -> SessionStatus? {
+        if let session = live, session.state == .active, !session.config.manualOnly {
+            try transition(.paused, sessionId: session.id)
+        }
+        return status()
+    }
+
     public func generationTimings() -> [GenerationTimings] {
         timingOrder.compactMap { timing[$0]?.sample }
     }

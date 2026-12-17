@@ -138,7 +138,7 @@ struct MainView: View {
                     .disabled(!model.consent || model.effective == nil || model.busy)
             }
         }.formStyle(.grouped)
-            .disabled(model.status != nil || model.busy)
+            .disabled(model.status != nil || model.busy || model.suspendingForSystem)
             .confirmationDialog("Remove this workspace profile and its index?", isPresented: $deleteProfile) {
                 Button("Remove Profile", role: .destructive) { Task { await model.removeProfile() } }
             }
@@ -219,7 +219,7 @@ struct MainView: View {
                             Button("Audio Sources…") { audioRecoveryPresented = true }.disabled(model.busy)
                         }
                         Button("Resume") { Task { await model.resume() } }
-                            .disabled(model.busy || (!session.manualOnly && !model.useMicrophone && !model.useRemote))
+                            .disabled(model.busy || model.suspendingForSystem || (!session.manualOnly && !model.useMicrophone && !model.useRemote))
                     }
                     else { Button("Pause") { Task { await model.pause() } }.disabled(session.state != .active) }
                     Toggle("Automatic answers", isOn: Binding(get: { session.autoEnabled },

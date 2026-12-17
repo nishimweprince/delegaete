@@ -153,6 +153,7 @@ final class AppModel {
     @ObservationIgnored private var pausedSources: Set<AudioSource> = []
     @ObservationIgnored private var captureEpoch: UUID?
     @ObservationIgnored private var captureAdmission = UUID()
+    private(set) var suspendingForSystem = false
     @ObservationIgnored private var pinned: EffectiveProfile?
     @ObservationIgnored private var initialized = false
     @ObservationIgnored private let capture = CaptureSources()
@@ -383,7 +384,7 @@ final class AppModel {
     }
 
     func start() async {
-        guard status == nil, !busy, consent, let coordinator, let effective,
+        guard status == nil, !busy, !suspendingForSystem, consent, let coordinator, let effective,
               let directory = profileDirectory, let index, let profileID, let attachmentStore else { return }
         busy = true
         var started: UUID?
@@ -450,7 +451,8 @@ final class AppModel {
             await listener.pairing.setSession(id)
             try await subscribe(id)
             originHostSeconds = hostOrigin
-            if let preparedSpeech { try await beginCapture(id: id, transcriber: preparedSpeech) }
+            guard captureAdmission == admission else { throw captureSuspended }
+            if let preparedSpeech { try await beginCapture(id: id, transcriber: preparedSpeech, admission: admission) }
             guard captureAdmission == admission else { throw captureSuspended }
             try await coordinator.transition(.active, sessionId: id)
             status = await coordinator.status()
@@ -477,7 +479,8 @@ final class AppModel {
     }
 
     func resume() async {
-        guard !busy, !storageUnavailable, status?.state == .paused, let status, let coordinator, let pinned else { return }
+        guard !busy, !suspendingForSystem, !storageUnavailable, status?.state == .paused,
+              let status, let coordinator, let pinned else { return }
         let admission = captureAdmission
         busy = true
         defer { busy = false }
@@ -486,7 +489,7 @@ final class AppModel {
             if !status.manualOnly {
                 let speech = try await buildSpeech(pinned)
                 guard captureAdmission == admission else { throw captureSuspended }
-                try await beginCapture(id: status.id, transcriber: speech, pausedSince: pauseStart)
+                try await beginCapture(id: status.id, transcriber: speech, admission: admission, pausedSince: pauseStart)
             }
             guard captureAdmission == admission else { throw captureSuspended }
             try await coordinator.transition(.active, sessionId: status.id)
@@ -807,7 +810,7 @@ final class AppModel {
         return speech
     }
 
-    private func beginCapture(id: UUID, transcriber: LiveTranscription, pausedSince: Int64? = nil) async throws {
+    private func beginCapture(id: UUID, transcriber: LiveTranscription, admission: UUID, pausedSince: Int64? = nil) async throws {
         guard let coordinator else { return }
         refreshPermissionsAndInterfaces()
         let epoch = UUID()
@@ -823,6 +826,7 @@ final class AppModel {
                 await coordinator.receive(.health(.local, .unavailable, code: (error as? ServiceError)?.code ?? "microphone_unavailable"), sessionId: id)
             }
         }
+        guard captureAdmission == admission else { throw captureSuspended }
         if useRemote, let callBundleID, let displayID {
             do { sources[.remote] = try await capture.startRemote(applicationID: callBundleID, displayID: displayID,
                                                                  sessionHostSeconds: originHostSeconds) }
@@ -913,12 +917,14 @@ final class AppModel {
         permissionTask = nil
         for task in captureTasks { task.cancel() }
         captureTasks.removeAll()
-        await capture.stop()
-        await speech?.finish()
-        await speechTask?.value
+        let stoppingSpeech = speech
+        let stoppingSpeechTask = speechTask
         speech = nil
         speechTask = nil
         levels = [:]
+        await capture.stop()
+        await stoppingSpeech?.finish()
+        await stoppingSpeechTask?.value
     }
 
     private func observeSystemEvents() {
@@ -938,11 +944,23 @@ final class AppModel {
 
     private func suspendForSystem() async {
         captureAdmission = UUID()
-        if status?.state == .active, !busy {
-            await pause()
-        } else {
-            await stopCapture()
+        guard !suspendingForSystem else { return }
+        suspendingForSystem = true
+        defer { suspendingForSystem = false }
+        if status?.state == .active || !capturingSources.isEmpty {
+            pauseStart = sessionOffset()
+            pausedSources = capturingSources
         }
+        // Fence capture callbacks immediately, before awaiting the session actor.
+        captureEpoch = nil
+        do {
+            if let coordinator {
+                status = try await coordinator.pauseCaptureForSystem()
+            }
+        } catch {
+            report(error)
+        }
+        await stopCapture()
     }
 
     private var captureSuspended: ServiceError {

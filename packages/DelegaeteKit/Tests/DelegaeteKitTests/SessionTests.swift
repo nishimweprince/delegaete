@@ -73,7 +73,8 @@ struct FixtureProvider: GenerationProvider {
                                                        input: [.text(input.question)], contextLimit: 8192, maxOutputTokens: 100))
     }
     try await coordinator.transition(.active, sessionId: id)
-    try await coordinator.transition(.paused, sessionId: id)
+    #expect(try await coordinator.pauseCaptureForSystem()?.state == .paused)
+    #expect(try await coordinator.pauseCaptureForSystem()?.state == .paused)
     await coordinator.receive(.health(.remote, .unavailable, code: "source_missing"), sessionId: id)
     await coordinator.receive(.health(.local, .ready, code: nil), sessionId: id)
     let stray = TranscriptSegment(id: UUID(), turnId: nil, source: .local, sourceEpoch: UUID(),
@@ -92,6 +93,9 @@ struct FixtureProvider: GenerationProvider {
     let request = try await coordinator.ask(.init(text: "Can I keep using typed questions?"), sessionId: id)
     let generation = try #require(request.generationId)
     try await waitUntil { try await coordinator.answers(sessionId: id).contains { $0.id == generation && $0.state == .completed } }
+    #expect(await coordinator.status()?.state == .paused)
+    try await coordinator.transition(.active, sessionId: id)
+    #expect(await coordinator.status()?.state == .active)
 }
 
 @Test func commandReceiptAndHistoryRecovery() async throws {
