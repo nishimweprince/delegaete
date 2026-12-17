@@ -3,6 +3,11 @@ import Foundation
 
 public typealias ModelID = String
 
+public enum GenerationTimeoutDefaults {
+    public static let firstTextSeconds = 10
+    public static let inactivitySeconds = 60
+}
+
 public struct ModelCapabilities: Codable, Sendable {
     public enum Auth: String, Codable, Sendable { case bearer, none }
     public let streaming: Bool

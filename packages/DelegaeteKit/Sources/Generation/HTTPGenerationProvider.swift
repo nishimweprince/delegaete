@@ -17,7 +17,8 @@ public final class HTTPGenerationProvider: GenerationProvider {
     private let inactivityTimeout: Duration
 
     public init(adapter: Adapter, endpoint: URL? = nil, key: String?, capabilities: ModelCapabilities,
-                firstTextTimeout: Duration = .seconds(10), inactivityTimeout: Duration = .seconds(60)) throws {
+                firstTextTimeout: Duration = .seconds(GenerationTimeoutDefaults.firstTextSeconds),
+                inactivityTimeout: Duration = .seconds(GenerationTimeoutDefaults.inactivitySeconds)) throws {
         let endpoint = adapter == .openAI ? URL(string: "https://api.openai.com/v1") : endpoint
         guard let endpoint, let components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false),
               let host = components.host?.lowercased(), !host.isEmpty,
@@ -134,6 +135,9 @@ public final class HTTPGenerationProvider: GenerationProvider {
               capabilities.images || !request.input.contains(where: { if case .image = $0 { true } else { false } })
         else { throw ServiceError("model_capabilities", "The request exceeds the selected model's capabilities.") }
         var transport = signedRequest(path: adapter == .openAI ? "responses" : "chat/completions")
+        // Keep the stream watchdog ahead of the transport timeout so it can report the typed failure.
+        let budget = max(firstTextTimeout, inactivityTimeout).components
+        transport.timeoutInterval = max(60, Double(budget.seconds) + Double(budget.attoseconds) / 1e18 + 5)
         transport.httpMethod = "POST"
         transport.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         transport.setValue("application/json", forHTTPHeaderField: "Content-Type")

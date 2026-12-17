@@ -482,7 +482,34 @@ struct ShortcutsSettings: View {
             ForEach(Hotkeys.Action.allCases) { action in
                 ShortcutRow(action: action, model: model)
             }
-        }.formStyle(.grouped).frame(width: 470, height: 240)
+        }.formStyle(.grouped)
+    }
+}
+
+struct DeveloperSettings: View {
+    @AppStorage(GenerationTimeoutPreference.firstText.key)
+    private var firstText = GenerationTimeoutPreference.firstText.defaultSeconds
+    @AppStorage(GenerationTimeoutPreference.inactivity.key)
+    private var inactivity = GenerationTimeoutPreference.inactivity.defaultSeconds
+
+    var body: some View {
+        Form {
+            Section("Generation Timeouts") {
+                timeout("First answer text", seconds: $firstText)
+                timeout("Inactivity after first text", seconds: $inactivity)
+                Text("Changes apply to the next session.").foregroundStyle(.secondary)
+                Button("Restore Defaults") {
+                    firstText = GenerationTimeoutPreference.firstText.defaultSeconds
+                    inactivity = GenerationTimeoutPreference.inactivity.defaultSeconds
+                }
+            }
+        }.formStyle(.grouped)
+    }
+
+    private func timeout(_ label: String, seconds: Binding<Int>) -> some View {
+        Stepper(value: seconds, in: GenerationTimeoutPreference.secondsRange) {
+            LabeledContent(label, value: "\(seconds.wrappedValue) s")
+        }
     }
 }
 

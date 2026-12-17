@@ -34,7 +34,12 @@ struct DelegaeteApp: App {
         }
 
         Settings {
-            ShortcutsSettings(model: model)
+            TabView {
+                ShortcutsSettings(model: model)
+                    .tabItem { Label("Shortcuts", systemImage: "keyboard") }
+                DeveloperSettings()
+                    .tabItem { Label("Developer", systemImage: "wrench.and.screwdriver") }
+            }.frame(width: 500, height: 320)
         }
     }
 }

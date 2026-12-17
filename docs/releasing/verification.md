@@ -49,6 +49,8 @@ The Mac live transcript and saved history display each capture gap with its sour
 
 The MLX worker fixtures simulate a stall before the first text and a stall after partial output. Both cases terminate the worker and return a retryable timeout. Partial text remains available to the session coordinator.
 
+Open Settings › Developer to change the first-text and inactivity budgets for new sessions. Hosted and MLX generation both default to 10 seconds for first text and 60 seconds of inactivity after the first text. The loopback provider fixture checks that a shorter first-text budget produces a retryable timeout and that the HTTP request allows a longer configured inactivity budget.
+
 The crash fixture kills a separate SQLite writer with a committed answer checkpoint in the WAL and a second update still in an open transaction. Launch recovery restores the checkpoint in history, marks the session and answer as interrupted, disables automation, and discards the open transaction. The deletion fixture reopens a store with a pending deletion and verifies that launch recovery removes both the hidden database records and managed attachment files.
 
 The hybrid transcription fixtures cover startup without a Deepgram key and a remote-track cloud disconnect. They verify the new local epoch and recorded gap interval, rejection of stale cloud results, and continued cloud transcription on the microphone track. The cloud-only fixture checks that the configuration still requires a cloud engine.

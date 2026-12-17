@@ -54,6 +54,20 @@ struct AttachmentCard: Identifiable {
     var ocrOnly: Bool
 }
 
+struct GenerationTimeoutPreference {
+    let key: String
+    let defaultSeconds: Int
+
+    static let secondsRange = 1...600
+    static let firstText = Self(key: "generation.firstTextSeconds", defaultSeconds: GenerationTimeoutDefaults.firstTextSeconds)
+    static let inactivity = Self(key: "generation.inactivitySeconds", defaultSeconds: GenerationTimeoutDefaults.inactivitySeconds)
+
+    var duration: Duration {
+        let stored = UserDefaults.standard.integer(forKey: key)
+        return .seconds(Self.secondsRange.contains(stored) ? stored : defaultSeconds)
+    }
+}
+
 @MainActor @Observable
 final class AppModel {
     var profiles: [StoredProfile] = []
@@ -353,13 +367,17 @@ final class AppModel {
 
     private func generation(_ model: WorkspaceProfile.Model) throws -> (any GenerationProvider, ModelID, String) {
         let key = model.auth == .bearer ? try ProviderKeychain.read(providerKeyID) : nil
+        let firstText = GenerationTimeoutPreference.firstText.duration
+        let inactivity = GenerationTimeoutPreference.inactivity.duration
         if let key, !key.isEmpty {
             let provider = try HTTPGenerationProvider(adapter: model.adapter, endpoint: model.endpoint, key: key,
-                                                      capabilities: model.capabilities)
+                                                      capabilities: model.capabilities,
+                                                      firstTextTimeout: firstText, inactivityTimeout: inactivity)
             return (provider, selectedModelOverride.isEmpty ? model.model : selectedModelOverride, model.adapter.rawValue)
         }
         let directory = try SessionStore.defaultDirectory().appending(path: "MLX")
-        return (try MLXGenerationProvider(runtime: directory), MLXGenerationProvider.modelID, "mlx")
+        let provider = try MLXGenerationProvider(runtime: directory, firstTextTimeout: firstText, inactivityTimeout: inactivity)
+        return (provider, MLXGenerationProvider.modelID, "mlx")
     }
 
     func start() async {

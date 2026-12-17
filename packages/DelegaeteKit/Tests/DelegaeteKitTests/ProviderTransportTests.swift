@@ -77,6 +77,10 @@ func compatibleProviderStreamsImagesAndRejectsRedirects() async throws {
                                 headers: ["Retry-After": "2", "x-request-id": "upstream-private-id"])
             case .string("redirect"):
                 return Response(status: .temporaryRedirect, headers: ["Location": "/redirect-target"])
+            case .string("stall"):
+                try await Task.sleep(for: .seconds(1))
+                return Response(status: .ok, headers: ["Content-Type": "text/event-stream"],
+                                body: .init(data: streamFixture))
             default:
                 await recorder.accept(payload)
                 return Response(status: .ok, headers: ["Content-Type": "text/event-stream"],
@@ -123,6 +127,21 @@ func compatibleProviderStreamsImagesAndRejectsRedirects() async throws {
             for try await _ in try await provider.stream(imageRequest(model: "redirect")) {}
         }
         #expect(await recorder.redirectHits == 0)
+
+        let tuned = try HTTPGenerationProvider(adapter: .compatible, endpoint: endpoint, key: "fixture-key",
+                                               capabilities: .init(images: true), firstTextTimeout: .milliseconds(150),
+                                               inactivityTimeout: .seconds(120))
+        let stalled = imageRequest(model: "stall")
+        #expect(try tuned.streamingRequest(for: stalled).timeoutInterval > 120)
+        do {
+            for try await _ in try await tuned.stream(stalled) {
+                Issue.record("The stalled provider emitted text after the configured deadline.")
+            }
+            Issue.record("Expected the configured first-text timeout to fail the stream.")
+        } catch let failure as ServiceError {
+            #expect(failure.code == "provider_timeout")
+            #expect(failure.retryable)
+        }
         await server.server.shutdown()
         try await server.asyncShutdown()
     } catch {

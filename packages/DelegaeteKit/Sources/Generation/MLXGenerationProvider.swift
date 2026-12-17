@@ -17,11 +17,12 @@ public struct MLXGenerationProvider: GenerationProvider {
             && files.fileExists(atPath: runtime.appending(path: ".ready").path)
     }
 
-    public init(runtime: URL) throws {
-        try self.init(runtime: runtime, firstTextTimeout: .seconds(30), inactivityTimeout: .seconds(60))
-    }
-
-    init(runtime: URL, firstTextTimeout: Duration, inactivityTimeout: Duration) throws {
+    public init(runtime: URL,
+                firstTextTimeout: Duration = .seconds(GenerationTimeoutDefaults.firstTextSeconds),
+                inactivityTimeout: Duration = .seconds(GenerationTimeoutDefaults.inactivitySeconds)) throws {
+        guard firstTextTimeout > .zero, inactivityTimeout > .zero else {
+            throw ServiceError("provider_configuration", "Set positive generation timeouts.")
+        }
         guard Self.isInstalled(in: runtime) else {
             throw ServiceError("mlx_setup_required", "Run scripts/setup-mlx.sh once to install the on-device answer model.")
         }
