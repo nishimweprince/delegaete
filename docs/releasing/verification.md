@@ -43,6 +43,8 @@ The development host built the companion and native bridge, passed the Swift and
 
 The Mac live transcript and saved history display each capture gap with its source and time interval. The session regression test checks that the gap keeps its identity across an event, a canonical snapshot after replay rollover, and a history query after reopening the database. It also checks that querying a different session excludes the gap.
 
+The MLX worker fixtures simulate a stall before the first text and a stall after partial output. Both cases terminate the worker and return a retryable timeout. Partial text remains available to the session coordinator.
+
 ## Signed device run
 
 Use an explicitly authorized call with synthetic dialogue. Start with microphone and screen-recording permissions unset. Record the prompt and denial behavior, then grant access and confirm that local and remote utterances appear on the intended tracks. Verify that other applications do not appear in the remote track. Change the audio input and briefly interrupt it. Record the gap, revised source health, and correct label. Take a full-display screenshot using the configured hotkey and confirm that its review state precedes submission. Verify that cancelling review leaves the attachment out of the model request.

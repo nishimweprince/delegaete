@@ -204,7 +204,7 @@ private final class RejectProviderRedirects: NSObject, URLSessionTaskDelegate {
     }
 }
 
-private actor StreamWatchdog {
+actor StreamWatchdog {
     let firstText: Duration
     let inactivity: Duration
     private let started = ContinuousClock.now
@@ -231,7 +231,9 @@ private actor StreamWatchdog {
             guard now < deadline else {
                 throw ServiceError("provider_timeout", "The model response timed out.", retryable: true)
             }
-            try await ContinuousClock().sleep(until: deadline)
+            // A first token can switch to a shorter inactivity budget while this sleep is pending.
+            let wake = lastActivity == nil ? min(deadline, now.advanced(by: inactivity)) : deadline
+            try await ContinuousClock().sleep(until: wake)
         }
     }
 }

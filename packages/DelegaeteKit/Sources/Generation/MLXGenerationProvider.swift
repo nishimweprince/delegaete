@@ -7,6 +7,8 @@ public struct MLXGenerationProvider: GenerationProvider {
     private static let limits = ModelCapabilities(contextLimit: 8192, outputLimit: 512, auth: .none)
     private let python: URL
     private let model: URL
+    private let firstTextTimeout: Duration
+    private let inactivityTimeout: Duration
 
     public static func isInstalled(in runtime: URL) -> Bool {
         let files = FileManager.default
@@ -16,11 +18,17 @@ public struct MLXGenerationProvider: GenerationProvider {
     }
 
     public init(runtime: URL) throws {
+        try self.init(runtime: runtime, firstTextTimeout: .seconds(30), inactivityTimeout: .seconds(60))
+    }
+
+    init(runtime: URL, firstTextTimeout: Duration, inactivityTimeout: Duration) throws {
         guard Self.isInstalled(in: runtime) else {
             throw ServiceError("mlx_setup_required", "Run scripts/setup-mlx.sh once to install the on-device answer model.")
         }
         python = runtime.appending(path: "venv/bin/python")
         model = runtime.appending(path: "model")
+        self.firstTextTimeout = firstTextTimeout
+        self.inactivityTimeout = inactivityTimeout
     }
 
     public func capabilities(for model: ModelID) throws -> ModelCapabilities {
@@ -74,32 +82,22 @@ public struct MLXGenerationProvider: GenerationProvider {
                     try Task.checkCancellation()
                     try process.run()
                     defer { if process.isRunning { process.terminate() } }
-                    try await withTaskCancellationHandler {
-                        let sink = input.fileHandleForWriting
-                        guard fcntl(sink.fileDescriptor, F_SETNOSIGPIPE, 1) != -1 else { throw Self.workerFailed }
-                        try sink.write(contentsOf: body)
-                        try sink.close()
-
-                        struct Output: Decodable { let text: String?; let done: Bool? }
-                        let decoder = JSONDecoder()
-                        for try await line in output.fileHandleForReading.bytes.lines {
-                            try Task.checkCancellation()
-                            let event = try decoder.decode(Output.self, from: Data(line.utf8))
-                            if let delta = event.text, !delta.isEmpty {
-                                switch continuation.yield(.textDelta(delta)) {
-                                case .dropped: throw ServiceError("provider_backpressure", "Response consumer fell behind.")
-                                case .terminated: return
-                                default: break
-                                }
-                            }
-                            if event.done == true {
-                                continuation.yield(.completion)
-                                return
+                    let clock = StreamWatchdog(firstText: firstTextTimeout, inactivity: inactivityTimeout)
+                    try await withThrowingTaskGroup(of: Void.self) { group in
+                        group.addTask {
+                            try await withTaskCancellationHandler {
+                                let sink = input.fileHandleForWriting
+                                guard fcntl(sink.fileDescriptor, F_SETNOSIGPIPE, 1) != -1 else { throw Self.workerFailed }
+                                try sink.write(contentsOf: body)
+                                try sink.close()
+                                try await Self.readEvents(from: output.fileHandleForReading, clock: clock, into: continuation)
+                            } onCancel: {
+                                if process.isRunning { process.terminate() }
                             }
                         }
-                        throw Self.workerFailed
-                    } onCancel: {
-                        if process.isRunning { process.terminate() }
+                        group.addTask { try await clock.waitForTimeout() }
+                        defer { group.cancelAll() }
+                        _ = try await group.next()
                     }
                     continuation.finish()
                 } catch is CancellationError {
@@ -112,6 +110,28 @@ public struct MLXGenerationProvider: GenerationProvider {
             }
             continuation.onTermination = { _ in task.cancel() }
         }
+    }
+
+    private static func readEvents(from output: FileHandle, clock: StreamWatchdog,
+                                   into continuation: AsyncThrowingStream<GenerationEvent, Error>.Continuation) async throws {
+        struct Output: Decodable { let text: String?; let done: Bool? }
+        let decoder = JSONDecoder()
+        for try await line in output.bytes.lines {
+            try Task.checkCancellation()
+            let message = try decoder.decode(Output.self, from: Data(line.utf8))
+            let event: GenerationEvent
+            if message.done == true { event = .completion }
+            else if let text = message.text, !text.isEmpty { event = .textDelta(text) }
+            else { continue }
+            await clock.received(event)
+            switch continuation.yield(event) {
+            case .dropped: throw ServiceError("provider_backpressure", "Response consumer fell behind.")
+            case .terminated: return
+            default: break
+            }
+            if event == .completion { return }
+        }
+        throw workerFailed
     }
 
     private static let workerFailed = ServiceError("mlx_failed", "Local MLX generation failed. Re-run scripts/setup-mlx.sh to repair the installation.", retryable: true)
