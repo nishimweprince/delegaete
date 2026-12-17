@@ -1,0 +1,21 @@
+version: 1
+language: en
+stt:
+  mode: local
+  cloudModel: nova-3
+  localModel: base.en
+  vocabulary: [backpressure, idempotency]
+  endpointingMs: 350
+llm:
+  adapter: openai
+  model: gpt-4.1-mini
+  responseStyle: Give a concise answer with a concrete example and one meaningful trade-off.
+  maxOutputTokens: 1200
+  contextLimit: 32768
+  supportsImages: true
+  discoverModels: true
+  auth: bearer
+promptFragments: [prompts/interview.txt]
+retrieval:
+  maxChunks: 6
+  maxTokens: 1800

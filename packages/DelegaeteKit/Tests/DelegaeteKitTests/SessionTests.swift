@@ -1,0 +1,226 @@
+import Domain
+import Foundation
+import Generation
+import Persistence
+import Session
+import Testing
+
+private struct FixtureProvider: GenerationProvider {
+    func capabilities(for model: ModelID) -> ModelCapabilities { ModelCapabilities() }
+    func listModels() -> [ModelDescriptor] { [] }
+    func stream(_ request: GenerationRequest) -> AsyncThrowingStream<GenerationEvent, Error> {
+        AsyncThrowingStream { continuation in
+            continuation.yield(.textDelta("A fixture response."))
+            continuation.yield(.completion)
+            continuation.finish()
+        }
+    }
+}
+
+@Test func commandReceiptAndHistoryRecovery() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = try SessionStore(directory: directory)
+    let coordinator = SessionCoordinator(store: store)
+    let id = try await coordinator.begin(SessionStart(profileName: "Synthetic", configuration: "{}", consent: true,
+                                                      automatic: false, manualOnly: true, provider: "fixture", model: "fixture"),
+                                         provider: FixtureProvider()) { input in
+        PreparedGeneration(request: GenerationRequest(id: input.generationId, model: "fixture", instructions: [],
+                                                       input: [.text(input.question)], contextLimit: 8192, maxOutputTokens: 100))
+    }
+    try await coordinator.transition(.active, sessionId: id)
+    let command = CommandContext(grantId: UUID(), commandId: UUID())
+    let question = AskInput(text: "How would you handle retries?")
+    let initial = try await coordinator.ask(question, sessionId: id, command: command)
+    let replay = try await coordinator.ask(question, sessionId: id, command: command)
+    #expect(initial.generationId != nil)
+    #expect(initial.generationId == replay.generationId)
+    await #expect(throws: ServiceError.self) {
+        _ = try await coordinator.ask(AskInput(text: "Different question"), sessionId: id, command: command)
+    }
+    let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+    var answers = try await coordinator.answers(sessionId: id)
+    while answers.isEmpty, ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(15))
+        answers = try await coordinator.answers(sessionId: id)
+    }
+    #expect(answers.count == 1)
+    #expect(answers.first?.text == "A fixture response.")
+    let subscription = try await coordinator.subscribe(sessionId: id, afterSeq: 2)
+    #expect(subscription.initial.map(\.type) == ["generation.started", "generation.terminal"])
+    try await store.recover()
+    #expect(try await store.history().first?.state == .interrupted)
+    try await store.deleteSession(id)
+    #expect(try await store.history().isEmpty)
+}
+
+@Test func attachmentApprovalAndInterruptedDeletion() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = try SessionStore(directory: directory)
+    let coordinator = SessionCoordinator(store: store)
+    let id = try await coordinator.begin(SessionStart(profileName: "Synthetic", configuration: "{}", consent: true,
+                                                      automatic: false, manualOnly: true, provider: "", model: ""))
+    try await coordinator.transition(.active, sessionId: id)
+    let attachments = AttachmentStore(store: store)
+    let row = try await attachments.insert(sessionId: id, image: Data([1, 2, 3]), preview: Data([4]), ocr: "Synthetic")
+    #expect(row.state == "review")
+    try await attachments.approve(row.id, sessionId: id, ocrOnly: true)
+    #expect(try await attachments.load(row.id, sessionId: id).record.state == "ready_ocr")
+    let folder = store.attachmentDirectory.appending(path: id.uuidString)
+    #expect(FileManager.default.fileExists(atPath: folder.path))
+    try await store.recover()
+    try await store.deleteSession(id)
+    #expect(!FileManager.default.fileExists(atPath: folder.path))
+    #expect(try await attachments.records(sessionId: id).isEmpty)
+}
+
+@Test func dualTrackReplayDoesNotRepeatAutomaticDispatch() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = try SessionStore(directory: directory)
+    let coordinator = SessionCoordinator(store: store)
+    let id = try await coordinator.begin(SessionStart(profileName: "Replay", configuration: "{}", consent: true,
+                                                      automatic: true, manualOnly: false, provider: "fixture", model: "fixture"),
+                                         provider: FixtureProvider()) { input in
+        PreparedGeneration(request: GenerationRequest(id: input.generationId, model: "fixture", instructions: [],
+                                                       input: [.text(input.question)], contextLimit: 8192, maxOutputTokens: 100))
+    }
+    try await coordinator.transition(.active, sessionId: id)
+    let remoteEpoch = UUID()
+    let localEpoch = UUID()
+    let local = TranscriptSegment(id: UUID(), turnId: nil, source: .local, sourceEpoch: localEpoch,
+                                  startMs: 120, endMs: 810, text: "I am ready.")
+    let remote = TranscriptSegment(id: UUID(), turnId: nil, source: .remote, sourceEpoch: remoteEpoch,
+                                   startMs: 900, endMs: 1780, text: "How would you handle retries?")
+    await coordinator.receive(.final(local), sessionId: id)
+    await coordinator.receive(.final(remote), sessionId: id)
+    await coordinator.receive(.boundary(.remote, epoch: remoteEpoch, endMs: 1780), sessionId: id)
+    let firstTurn = try await coordinator.latestTurn(sessionId: id)
+    #expect(firstTurn != nil)
+    await coordinator.receive(.final(remote), sessionId: id)
+    await coordinator.receive(.boundary(.remote, epoch: remoteEpoch, endMs: 1780), sessionId: id)
+    #expect(try await coordinator.latestTurn(sessionId: id) == firstTurn)
+
+    let feed = try await coordinator.transcript(sessionId: id, before: nil)
+    #expect(feed.segments.map(\.source) == [.local, .remote])
+    #expect(feed.segments.last?.turnId == firstTurn)
+    let replay = try await coordinator.subscribe(sessionId: id, afterSeq: 0)
+    #expect(replay.initial.filter { $0.type == "generation.started" }.count == 1)
+    #expect(replay.initial.filter { $0.type == "transcript.final" }.count == 2)
+}
+
+@Test func gapSurvivesCanonicalResync() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = try SessionStore(directory: directory)
+    let coordinator = SessionCoordinator(store: store)
+    let id = try await coordinator.begin(SessionStart(profileName: "Gap", configuration: "{}", consent: true,
+                                                       automatic: false, manualOnly: true, provider: "", model: ""))
+    try await coordinator.transition(.active, sessionId: id)
+    try await coordinator.recordGap(.remote, startMs: 1000, endMs: 1800, reason: "source_reroute", sessionId: id)
+    let replay = try await coordinator.subscribe(sessionId: id, afterSeq: 2)
+    let event = try #require(replay.initial.first)
+    #expect(event.type == "transcript.gap")
+    guard case .object(let gap) = event.payload else {
+        Issue.record("Expected an audio gap payload")
+        return
+    }
+    #expect(gap["id"] != nil)
+    try await store.database.write { db in
+        try db.execute(sql: "DELETE FROM session_event WHERE session_id = ?", arguments: [id.uuidString])
+        try db.execute(sql: "UPDATE session SET last_seq = 2004 WHERE id = ?", arguments: [id.uuidString])
+    }
+    let resync = try await coordinator.subscribe(sessionId: id, afterSeq: 3)
+    let snapshot = try #require(resync.initial.first)
+    #expect(snapshot.type == "session.snapshot")
+    #expect(snapshot.seq == 2004)
+    guard case .object(let payload) = snapshot.payload else {
+        Issue.record("Expected a snapshot payload")
+        return
+    }
+    #expect(payload["gaps"] == .array([event.payload]))
+}
+
+private actor ControlledProvider: GenerationProvider {
+    private var ids: [UUID] = []
+    private var streams: [UUID: AsyncThrowingStream<GenerationEvent, Error>.Continuation] = [:]
+    private var stopped: Set<UUID> = []
+
+    func capabilities(for model: ModelID) -> ModelCapabilities { ModelCapabilities() }
+    func listModels() -> [ModelDescriptor] { [] }
+    func stream(_ request: GenerationRequest) -> AsyncThrowingStream<GenerationEvent, Error> {
+        let (events, continuation) = AsyncThrowingStream<GenerationEvent, Error>.makeStream()
+        ids.append(request.id)
+        streams[request.id] = continuation
+        continuation.onTermination = { [weak self] _ in Task { await self?.finish(request.id) } }
+        return events
+    }
+
+    private func finish(_ id: UUID) { stopped.insert(id) }
+    func requests() -> [UUID] { ids }
+    func terminated(_ id: UUID) -> Bool { stopped.contains(id) }
+    func emit(_ event: GenerationEvent, id: UUID) { streams[id]?.yield(event) }
+    func close() {
+        for continuation in streams.values { continuation.finish() }
+        streams.removeAll()
+    }
+}
+
+private func waitUntil(_ condition: () async throws -> Bool) async throws {
+    let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+    while try await !condition() {
+        guard ContinuousClock.now < deadline else { throw ServiceError("fixture_timeout", "The fixture did not reach its expected state.") }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+}
+
+@Test func manualAskPreemptsAutomaticStreamAndCancelKeepsVisibleText() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = try SessionStore(directory: directory)
+    let coordinator = SessionCoordinator(store: store)
+    let provider = ControlledProvider()
+    let session = try await coordinator.begin(SessionStart(profileName: "Priority", configuration: "{}", consent: true,
+                                                           automatic: true, manualOnly: false, provider: "fixture", model: "fixture"),
+                                              provider: provider) { input in
+        PreparedGeneration(request: GenerationRequest(id: input.generationId, model: "fixture", instructions: [],
+                                                       input: [.text(input.question)], contextLimit: 8192, maxOutputTokens: 100))
+    }
+    try await coordinator.transition(.active, sessionId: session)
+    let epoch = UUID()
+    let turn = TranscriptSegment(id: UUID(), turnId: nil, source: .remote, sourceEpoch: epoch,
+                                 startMs: 0, endMs: 1500, text: "How would you handle retries?")
+    await coordinator.receive(.final(turn), sessionId: session)
+    await coordinator.receive(.boundary(.remote, epoch: epoch, endMs: 1500), sessionId: session)
+    try await waitUntil { await provider.requests().count == 1 }
+    let automatic = try #require(await provider.requests().first)
+    let manualRequest = try await coordinator.ask(.init(text: "Describe how you limit concurrency."), sessionId: session)
+    let manual = try #require(manualRequest.generationId)
+    #expect(manual != automatic)
+    try await waitUntil {
+        let requests = await provider.requests()
+        let terminated = await provider.terminated(automatic)
+        return requests.contains(manual) && terminated
+    }
+
+    await provider.emit(.textDelta("Stale automatic text"), id: automatic)
+    await provider.emit(.textDelta("Visible manual text"), id: manual)
+    try await waitUntil {
+        let snapshot = try await coordinator.subscribe(sessionId: session).initial.first
+        guard case .object(let payload) = snapshot?.payload, case .object(let answer) = payload["activeAnswer"] else { return false }
+        return answer["text"] == .string("Visible manual text")
+    }
+    let cancelled = try await coordinator.cancel(manual, sessionId: session)
+    #expect(cancelled.state == .cancelled)
+    let repeatCancel = try await coordinator.cancel(manual, sessionId: session)
+    #expect(repeatCancel.state == .cancelled)
+    try await waitUntil { await provider.terminated(manual) }
+    await provider.emit(.completion, id: manual)
+    let answers = try await coordinator.answers(sessionId: session)
+    #expect(answers.count == 2)
+    #expect(answers.first(where: { $0.id == automatic })?.state == .cancelled)
+    #expect(answers.first(where: { $0.id == automatic })?.text == "")
+    #expect(answers.first(where: { $0.id == manual })?.text == "Visible manual text")
+    await provider.close()
+}

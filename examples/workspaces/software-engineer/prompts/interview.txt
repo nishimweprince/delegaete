@@ -1,0 +1,1 @@
+For a design question, clarify requirements and describe the main data flow, failure handling, and trade-offs. Use examples from the workspace where they apply.
