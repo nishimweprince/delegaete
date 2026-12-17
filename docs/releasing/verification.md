@@ -53,6 +53,8 @@ Open Settings › Developer to change the first-text and inactivity budgets for 
 
 The crash fixture kills a separate SQLite writer with a committed answer checkpoint in the WAL and a second update still in an open transaction. Launch recovery restores the checkpoint in history, marks the session and answer as interrupted, disables automation, and discards the open transaction. The deletion fixture reopens a store with a pending deletion and verifies that launch recovery removes both the hidden database records and managed attachment files.
 
+The database upgrade fixture uses the original V1 schema and migration marker. The current store opens it, runs launch recovery, reads the completed session, transcript, gap, answer, and source label, then saves a new session alongside the old one. This covers development database compatibility. The packaged update and signed Keychain checks still need release hardware.
+
 Attachment fixtures block creation of the session folder and reject the database insert after both files are written. They verify that neither failure leaves a review record, that a rejected insert removes both files, and that a retry succeeds. A separate startup fixture checks that recovery marks a screenshot with a missing preview, removes an orphan file, and preserves a complete screenshot.
 
 The attachment deletion fixture opens a new session before removing a screenshot from history. It verifies that the saved screenshot and preview are removed from their original session and that the live session's files are preserved. In the Mac History view, verify that repeated clicks on Load Earlier Transcript do not duplicate rows and that switching sessions during a load displays only the selected session.
