@@ -32,3 +32,17 @@ Development baseline on an M3 Pro with 18 GB RAM and macOS 27.0.1, using five pa
 | Remote | 5 | 507 ms | 501–510 ms | 5 |
 
 All ten tracks emitted a final transcript and a boundary without a reported gap. The local WAV SHA-256 was `d35a6ba66042a12fbc23744cd3a79511935d01b489fa0b4e4a4a7ec922004a59`. The remote WAV SHA-256 was `a0502a6c343a316e399cb45876e12bc785a5853ccf112e837ff81b13dd3ec546`. The M1 reference benchmark and cloud-to-phone latency targets remain pending.
+
+## Continuous synthetic transcription
+
+Run the same two WAV fixtures through one pair of transcription tracks for at least 60 minutes. The probe repeats each utterance with a silence tail, preserves monotonically increasing frame offsets and keeps both source epochs open throughout.
+
+```sh
+swift run --package-path packages/DelegaeteKit delegaete-platform-probe local-soak \
+  .build/whisper/libDelegaeteWhisper.dylib .build/models \
+  .build/audio-fixture/local.wav .build/audio-fixture/remote.wav 60
+```
+
+The JSON report gives the number of loops sent, loops with a final, total finals and boundaries, gap counts by reason, peak pending decode jobs, and rejected final jobs. Compare each track's loops with a final against the report's loops per track. Peak queue counts exclude the in-flight decode. Use `1` for a smoke run. This isolates the native transcription pipeline. The reference-device soak also requires live capture, question classification, generation, phone rendering, and memory observations.
+
+A 60-second smoke run on an M3 Pro with 18 GB RAM and macOS 27.0.1 completed all 10 loops on each track. Each track emitted 10 finals and 10 boundaries with zero gaps. Peak pending final and partial queues were one job each, and no finals were rejected.

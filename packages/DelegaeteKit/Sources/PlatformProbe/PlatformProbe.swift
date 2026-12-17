@@ -13,6 +13,8 @@ struct PlatformProbe {
             Use only after confirming participant consent and AI authorization.
             local-replay <library> <models> <local WAV> <remote WAV> [runs]
                                        Measure the local two-track pipeline using fixture files.
+            local-soak <library> <models> <local WAV> <remote WAV> [minutes]
+                                       Repeat the fixtures continuously (default 60 minutes).
             permission                 Show current macOS permissions.
             list                       List display and running-application IDs.
             meters <display> <bundle>  Log local and remote RMS levels for ten seconds.
@@ -20,12 +22,14 @@ struct PlatformProbe {
             """)
             return
         }
-        if command == "local-replay" {
+        if command == "local-replay" || command == "local-soak" {
             guard (5...6).contains(arguments.count) else { throw invalidArguments }
-            let runs = arguments.count == 6 ? Int(arguments[5]) : 1
-            guard let runs, (1...20).contains(runs) else { throw invalidArguments }
+            let soak = command == "local-soak"
+            let count = arguments.count == 6 ? Int(arguments[5]) : (soak ? 60 : 1)
+            guard let count, (1...(soak ? 60 : 20)).contains(count) else { throw invalidArguments }
             try await LocalReplay.run(library: URL(filePath: arguments[1]), models: URL(filePath: arguments[2]),
-                                      local: URL(filePath: arguments[3]), remote: URL(filePath: arguments[4]), runs: runs)
+                                      local: URL(filePath: arguments[3]), remote: URL(filePath: arguments[4]),
+                                      runs: soak ? 1 : count, soakMinutes: soak ? count : nil)
             return
         }
         if command == "permission" {

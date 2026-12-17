@@ -25,10 +25,11 @@ enum LocalReplay {
             endpointSample = last + 1
         }
 
-        func frame(source: AudioSource, epoch: UUID, offset: Int) throws -> AudioFrame {
+        func frame(source: AudioSource, epoch: UUID, offset: Int, fixtureOffset: Int? = nil) throws -> AudioFrame {
+            let position = fixtureOffset ?? offset
             let length = AudioFrame.sampleCount
-            let end = min(offset + length, samples.count)
-            var chunk = offset < end ? Array(samples[offset..<end]) : []
+            let end = min(position + length, samples.count)
+            var chunk = position < end ? Array(samples[position..<end]) : []
             chunk += Array(repeating: 0, count: length - chunk.count)
             guard let frame = AudioFrame(source: source, epoch: epoch, sampleOffset: Int64(offset), samples: chunk) else {
                 throw ServiceError("fixture_frame", "The WAV could not be framed for local transcription.")
@@ -52,17 +53,96 @@ enum LocalReplay {
         let samples: [Sample]
     }
 
-    static func run(library: URL, models: URL, local: URL, remote: URL, runs: Int) async throws {
+    static func run(library: URL, models: URL, local: URL, remote: URL, runs: Int, soakMinutes: Int?) async throws {
         let inputs: [AudioSource: Input] = [.local: try Input(url: local), .remote: try Input(url: remote)]
         let transcriber = LocalTranscriber(libraryURL: library, modelDirectory: models)
         try await transcriber.prepare(.init(model: "base.en"))
+        if let soakMinutes {
+            try printReport(await soak(transcriber, inputs: inputs, minutes: soakMinutes))
+            return
+        }
         var samples: [Sample] = []
         for run in 1...runs {
             samples += try await replay(transcriber, inputs: inputs, run: run)
         }
+        try printReport(Report(samples: samples))
+    }
+
+    private static func printReport(_ report: some Encodable) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        print(String(decoding: try encoder.encode(Report(samples: samples)), as: UTF8.self))
+        print(String(decoding: try encoder.encode(report), as: UTF8.self))
+    }
+
+    private struct SoakTrack: Encodable, Sendable {
+        var loopsWithFinal = 0
+        var finalSegments = 0
+        var boundaries = 0
+        var partials = 0
+        var gaps: [String: Int] = [:]
+    }
+
+    private struct SoakReport: Encodable {
+        let model = "base.en-q5_1"
+        let audioSeconds: Double
+        let loopsPerTrack: Int
+        let tracks: [String: SoakTrack]
+        let queue: LocalTranscriber.QueueMetrics
+    }
+
+    private static func soak(_ transcriber: LocalTranscriber, inputs: [AudioSource: Input], minutes: Int) async throws -> SoakReport {
+        let epochs = Dictionary(uniqueKeysWithValues: AudioSource.allCases.map { ($0, UUID()) })
+        for (source, epoch) in epochs { try await transcriber.start(source: source, epoch: epoch) }
+        let rate = AudioFrame.sampleRate
+        let step = AudioFrame.sampleCount
+        let padded = (inputs.values.map { $0.samples.count }.max() ?? 0) + rate * 2
+        let cycle = ((padded + rate - 1) / rate) * rate
+        let loops = (minutes * 60 * rate + cycle - 1) / cycle
+        let count = loops * cycle
+        let clock = ContinuousClock()
+        let start = clock.now.advanced(by: .milliseconds(50))
+        let tracks = try await withThrowingTaskGroup(of: [String: SoakTrack]?.self) { group in
+            group.addTask {
+                await collectSoak(transcriber.updates, cycleMs: cycle * 1000 / rate)
+            }
+            group.addTask {
+                for offset in stride(from: 0, to: count, by: step) {
+                    try await clock.sleep(until: start.advanced(by: .milliseconds(offset * 1000 / rate)))
+                    for source in AudioSource.allCases {
+                        guard let input = inputs[source], let epoch = epochs[source] else { continue }
+                        try await transcriber.push(input.frame(source: source, epoch: epoch, offset: offset,
+                                                               fixtureOffset: offset % cycle))
+                    }
+                }
+                try await clock.sleep(until: start.advanced(by: .seconds(count / rate)))
+                await transcriber.finish(closingUpdates: true)
+                return nil
+            }
+            for try await result in group {
+                if let result { return result }
+            }
+            throw ServiceError("fixture_timeout", "No soak measurements were collected.")
+        }
+        return SoakReport(audioSeconds: Double(count) / Double(rate), loopsPerTrack: loops,
+                          tracks: tracks, queue: await transcriber.queueMetrics)
+    }
+
+    private static func collectSoak(_ updates: AsyncStream<TranscriptionUpdate>, cycleMs: Int) async -> [String: SoakTrack] {
+        var tracks = Dictionary(uniqueKeysWithValues: AudioSource.allCases.map { ($0.rawValue, SoakTrack()) })
+        var finalCycles: [AudioSource: Set<Int64>] = [:]
+        for await update in updates {
+            switch update {
+            case .partial(let segment, _): tracks[segment.source.rawValue]?.partials += 1
+            case .final(let segment):
+                tracks[segment.source.rawValue]?.finalSegments += 1
+                finalCycles[segment.source, default: []].insert(segment.endMs / Int64(cycleMs))
+            case .boundary(let source, _, _): tracks[source.rawValue]?.boundaries += 1
+            case .gap(let source, _, _, let reason): tracks[source.rawValue]?.gaps[reason, default: 0] += 1
+            case .health: break
+            }
+        }
+        for (source, cycles) in finalCycles { tracks[source.rawValue]?.loopsWithFinal = cycles.count }
+        return tracks
     }
 
     private static func replay(_ transcriber: LocalTranscriber, inputs: [AudioSource: Input], run: Int) async throws -> [Sample] {

@@ -3,6 +3,12 @@ import Foundation
 import WhisperBridge
 
 public actor LocalTranscriber: Transcriber {
+    public struct QueueMetrics: Encodable, Sendable {
+        public fileprivate(set) var peakPendingFinals = 0
+        public fileprivate(set) var peakPendingPartials = 0
+        public fileprivate(set) var rejectedFinals = 0
+    }
+
     private struct DecodeJob: Sendable {
         let source: AudioSource
         let epoch: UUID
@@ -42,6 +48,7 @@ public actor LocalTranscriber: Transcriber {
     private var finals: [DecodeJob] = []
     private var inference: Task<Void, Never>?
     private var lastPartialSource: AudioSource?
+    public private(set) var queueMetrics = QueueMetrics()
 
     public init(libraryURL: URL, modelDirectory: URL, endpointingMs: Int = 350) {
         self.libraryURL = libraryURL
@@ -115,6 +122,7 @@ public actor LocalTranscriber: Transcriber {
                     partials[frame.source] = DecodeJob(source: frame.source, epoch: track.epoch, segmentID: track.segmentID,
                                                       start: start, end: offset + 512, audio: track.spoken,
                                                       revision: track.revision, final: false, boundary: false)
+                    queueMetrics.peakPendingPartials = max(queueMetrics.peakPendingPartials, partials.count)
                 }
             }
             track.preRoll.append(contentsOf: window)
@@ -131,6 +139,10 @@ public actor LocalTranscriber: Transcriber {
     }
 
     public func finish() async {
+        await finish(closingUpdates: false)
+    }
+
+    public func finish(closingUpdates: Bool) async {
         for source in tracks.keys {
             guard var track = tracks[source] else { continue }
             queueFinal(source, track: &track, boundary: false)
@@ -154,6 +166,7 @@ public actor LocalTranscriber: Transcriber {
         tracks.removeAll()
         finals.removeAll()
         partials.removeAll()
+        if closingUpdates { output.finish() }
     }
 
     private func queueFinal(_ source: AudioSource, track: inout Track, boundary: Bool) {
@@ -168,7 +181,9 @@ public actor LocalTranscriber: Transcriber {
             let audio = Array(track.spoken.prefix(240_000))
             finals.append(DecodeJob(source: source, epoch: track.epoch, segmentID: track.segmentID, start: start,
                                     end: end, audio: audio, revision: track.revision + 1, final: true, boundary: boundary))
+            queueMetrics.peakPendingFinals = max(queueMetrics.peakPendingFinals, finals.count)
         } else {
+            queueMetrics.rejectedFinals += 1
             output.yield(.gap(source, startMs: start / 16, endMs: end / 16, reason: "local_inference_backpressure"))
         }
         partials[source] = nil
