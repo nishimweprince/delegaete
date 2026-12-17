@@ -480,6 +480,44 @@ private func waitUntil(_ condition: () async throws -> Bool) async throws {
     }
 }
 
+@Test func screenshotApprovalCommitsOnlyWithAnAcceptedGeneration() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = try SessionStore(directory: directory)
+    let attachments = AttachmentStore(store: store)
+    let coordinator = SessionCoordinator(store: store)
+    let provider = ControlledProvider()
+    let session = try await coordinator.begin(.init(profileName: "Screenshot review", configuration: "{}", consent: true,
+                                                    automatic: false, manualOnly: true, provider: "fixture", model: "fixture"),
+                                              provider: provider) { input in
+        let content = try #require(input.attachments.first)
+        let screenshot = try await attachments.load(content, sessionId: input.sessionId)
+        #expect(screenshot.record.state == "ready_ocr")
+        let request = GenerationRequest(id: input.generationId, model: "fixture", instructions: [],
+                                        input: [.text(screenshot.record.ocr)], contextLimit: 8192, maxOutputTokens: 100)
+        return PreparedGeneration(request: request, attachmentIds: input.attachments)
+    }
+    try await coordinator.transition(.active, sessionId: session)
+    let review = try await attachments.insert(sessionId: session, image: Data([1]), preview: Data([2]), ocr: "Synthetic OCR")
+    let approved = AttachmentApproval(id: review.id, ocrOnly: true)
+    await #expect(throws: ServiceError.self) {
+        _ = try await coordinator.ask(.init(text: "Review this."), sessionId: session,
+                                      attachments: [approved, .init(id: UUID(), ocrOnly: true)])
+    }
+    #expect(try await attachments.load(review.id, sessionId: session).record.state == "review")
+    #expect(await coordinator.generationTimings().isEmpty)
+
+    let valid = try await coordinator.ask(.init(text: "Review this."), sessionId: session, attachments: [approved])
+    let generation = try #require(valid.generationId)
+    let busy = try await coordinator.ask(.init(text: "Send as an image."), sessionId: session,
+                                         attachments: [.init(id: review.id, ocrOnly: false)])
+    #expect(busy.error?.code == "busy")
+    #expect(try await attachments.load(review.id, sessionId: session).record.state == "ready_ocr")
+    try await waitUntil { await provider.requests() == [generation] }
+    _ = try await coordinator.cancel(generation, sessionId: session)
+    await provider.close()
+}
+
 @Test func manualAskPreemptsAutomaticStreamAndCancelKeepsVisibleText() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }

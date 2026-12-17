@@ -17,6 +17,16 @@ public struct AttachmentContent: Sendable {
     public let preview: Data
 }
 
+public struct AttachmentApproval: Sendable {
+    public let id: UUID
+    public let ocrOnly: Bool
+
+    public init(id: UUID, ocrOnly: Bool) {
+        self.id = id
+        self.ocrOnly = ocrOnly
+    }
+}
+
 public actor AttachmentStore {
     private let store: SessionStore
 
@@ -56,11 +66,15 @@ public actor AttachmentStore {
 
     public func approve(_ id: UUID, sessionId: UUID, ocrOnly: Bool) async throws {
         try await store.database.write { db in
-            try db.execute(sql: """
-                UPDATE attachment SET state=? WHERE id=? AND session_id=? AND state IN ('review','ready','ready_ocr')
-                """, arguments: [ocrOnly ? "ready_ocr" : "ready", id.uuidString, sessionId.uuidString])
-            guard db.changesCount == 1 else { throw ServiceError("attachment_unavailable", "The screenshot is unavailable.") }
+            try Self.approve(.init(id: id, ocrOnly: ocrOnly), sessionId: sessionId, in: db)
         }
+    }
+
+    public static func approve(_ approval: AttachmentApproval, sessionId: UUID, in db: Database) throws {
+        try db.execute(sql: """
+            UPDATE attachment SET state=? WHERE id=? AND session_id=? AND state IN ('review','ready','ready_ocr')
+            """, arguments: [approval.ocrOnly ? "ready_ocr" : "ready", approval.id.uuidString, sessionId.uuidString])
+        guard db.changesCount == 1 else { throw ServiceError("attachment_unavailable", "The screenshot is unavailable.") }
     }
 
     public func records(sessionId: UUID) async throws -> [AttachmentRecord] {

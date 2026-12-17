@@ -566,18 +566,21 @@ final class AppModel {
     }
 
     @discardableResult
-    func ask(_ input: AskInput) async -> Bool {
-        guard !storageUnavailable, let id = status?.id, let coordinator, let attachmentStore else { return false }
+    func ask(_ input: AskInput, includeSelectedScreenshots: Bool = true) async -> Bool {
+        guard !storageUnavailable, let id = status?.id, let coordinator else { return false }
         do {
-            let chosen = attachmentCards.filter(\.selected)
-            guard chosen.count <= 4 else { throw ServiceError("attachment_limit", "Select up to four screenshots.") }
-            for card in chosen {
-                try await attachmentStore.approve(card.id, sessionId: id, ocrOnly: card.ocrOnly)
-            }
-            let result = try await coordinator.ask(input, sessionId: id, attachments: chosen.map(\.id))
+            let approvals = includeSelectedScreenshots ? attachmentCards.filter(\.selected).map {
+                AttachmentApproval(id: $0.id, ocrOnly: $0.ocrOnly || !supportsImages)
+            } : []
+            let result = try await coordinator.ask(input, sessionId: id, attachments: approvals)
             if let error = result.error { throw error }
-            lastAsk = input
-            for i in attachmentCards.indices { attachmentCards[i].selected = false }
+            if status?.id == id {
+                lastAsk = input
+                let submitted = Set(approvals.map(\.id))
+                for i in attachmentCards.indices where submitted.contains(attachmentCards[i].id) {
+                    attachmentCards[i].selected = false
+                }
+            }
             return true
         } catch {
             await coordinator.noteStorageFailure(error, sessionId: id)
@@ -598,6 +601,7 @@ final class AppModel {
             let review = try await screenshot.capture(displayID: displayID)
             guard status?.id == id, canCaptureSnapshot else { return }
             let record = try await attachmentStore.insert(sessionId: id, image: review.upload, preview: review.preview, ocr: review.ocr)
+            guard status?.id == id else { return }
             attachmentCards.append(AttachmentCard(id: record.id, preview: review.preview, ocr: review.ocr,
                                                   reduced: review.reducedForSize, selected: false, ocrOnly: !supportsImages))
         } catch {

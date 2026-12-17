@@ -369,7 +369,7 @@ public actor SessionCoordinator {
     }
 
     public func ask(_ input: AskInput, sessionId: UUID, command: CommandContext? = nil,
-                    attachments: [UUID] = []) throws -> CommandResult {
+                    attachments: [AttachmentApproval] = []) throws -> CommandResult {
         do {
             return try request(input, trigger: .manual, sessionId: sessionId, command: command, attachments: attachments)
         } catch {
@@ -735,7 +735,7 @@ public actor SessionCoordinator {
 
 private extension SessionCoordinator {
     func request(_ input: AskInput, trigger: GenerationTrigger, sessionId: UUID, command: CommandContext?,
-                 attachments: [UUID]) throws -> CommandResult {
+                 attachments: [AttachmentApproval]) throws -> CommandResult {
         guard let live, live.id == sessionId else { throw noSession }
         guard !storageUnavailable else { throw unavailableStorage }
         let hash = try digest(.encode(input), operation: "ask.create")
@@ -747,7 +747,7 @@ private extension SessionCoordinator {
             failure = noSession
         } else if text.count > 4000 || (text.isEmpty && input.turnId == nil) {
             failure = ServiceError("invalid_question", "Enter a question of up to 4,000 characters or select a finalized turn.")
-        } else if attachments.count > 4 || Set(attachments).count != attachments.count ||
+        } else if attachments.count > 4 || Set(attachments.map(\.id)).count != attachments.count ||
                     (!attachments.isEmpty && (command != nil || trigger == .automatic)) {
             failure = ServiceError("invalid_attachments", "Select up to four approved attachments on the Mac.")
         } else if live.provider == nil || live.prepare == nil {
@@ -788,6 +788,9 @@ private extension SessionCoordinator {
         let previous = active
         let result = CommandResult(generationId: id, state: .running, error: nil)
         let started = try store.database.write { db -> (GenerationInput, [SessionMessage]) in
+            for attachment in attachments {
+                try AttachmentStore.approve(attachment, sessionId: sessionId, in: db)
+            }
             var events: [SessionMessage] = []
             if let previous {
                 events.append(try Self.writeTerminal(db, sessionID: sessionId, generation: previous, state: .cancelled, error: nil))
@@ -814,7 +817,7 @@ private extension SessionCoordinator {
                 }
             let context = (text.isEmpty ? [] : turn.map { [$0.text] } ?? []) + Array(recent)
             return (GenerationInput(sessionId: sessionId, generationId: id, question: question, transcript: context,
-                                    exchanges: exchanges, attachments: attachments), events)
+                                    exchanges: exchanges, attachments: attachments.map(\.id)), events)
         }
         previous?.task?.cancel()
         previous?.broadcast?.cancel()

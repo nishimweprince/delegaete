@@ -259,7 +259,7 @@ struct MainView: View {
                     Button("Ask Latest Turn") { Task { await model.askLatest() } }
                     if model.activeAnswer != nil { Button("Cancel") { Task { await model.cancel() } } }
                     if let last = model.lastAsk, model.activeAnswer == nil {
-                        Button("Retry Last Ask") { Task { await model.ask(last) } }
+                        Button(attachmentRetryLabel) { Task { await model.ask(last, includeSelectedScreenshots: false) } }
                     }
                 }.disabled(model.storageUnavailable || (session.state != .active && session.state != .paused))
             } else {
@@ -298,6 +298,10 @@ struct MainView: View {
                 }
             }
         }
+    }
+
+    private var attachmentRetryLabel: String {
+        model.attachmentCards.isEmpty ? "Retry Last Ask" : "Retry Last Ask Without Screenshots"
     }
 
     private var history: some View {
