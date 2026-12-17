@@ -271,6 +271,11 @@ function App() {
             {activity.answers.map((answer) => <article className="answer" key={answer.id}>
               <h2>{answer.state === "completed" ? "Answer" : `Answer ${answer.state}`}</h2>
               <div ref={answer.id === paintable ? paintTarget : undefined}><Answer text={answer.text} /></div>
+              {!!answer.citations?.length && <ul aria-label="Sources">
+                {answer.citations.map(source => <li key={source.id}>
+                  {[source.filename, source.locator].filter(Boolean).join(" · ")} <code>[source:{source.id}]</code>
+                </li>)}
+              </ul>}
               {answer.error && <p className="error">{answer.error.message}</p>}
             </article>)}
             {activity.active && <article className="answer active-answer">

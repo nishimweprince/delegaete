@@ -146,9 +146,14 @@ try {
   const recoveredId = "00000000-0000-4000-8000-000000000014";
   const recovered = "Here is the recovered answer.";
   send({ ...started, seq: 7, payload: { ...started.payload, id: recoveredId } });
-  send({ ...terminal, seq: 8, payload: { ...terminal.payload, id: recoveredId, text: recovered } });
+  const source = { id: "doc:3", filename: "Quarterly <draft>.md", locator: "Retries" };
+  const citedAnswer = `${recovered}\n\n[source:${source.id}]`;
+  send({ ...terminal, seq: 8, payload: { ...terminal.payload, id: recoveredId, text: citedAnswer, citations: [source] } });
   const recoveredAnswer = scroller.getByText(recovered, { exact: true });
   await recoveredAnswer.waitFor();
+  const references = scroller.getByRole("list", { name: "Sources" });
+  assert.match(await references.innerText(), /Quarterly <draft>\.md · Retries/);
+  assert.equal(await references.locator("a").count(), 0);
   assert.equal(await composer.isDisabled(), true);
   assert.equal(asks.length, 1);
   const ready = { v: 1, type: "session.ready", sessionId: snapshot.sessionId, payload: {} };

@@ -956,12 +956,14 @@ final class AppModel {
             let transcript: [Transcript]?
             let partials: [Transcript]?
             let gaps: [AudioGap]?
+            let answers: [GenerationResult]?
         }
         struct Health: Decodable { let source: AudioSource; let health: SourceHealth; let code: String? }
         switch event.type {
         case "session.snapshot":
             if let snapshot = try? event.payload.decode(Snapshot.self) {
                 status = snapshot.status
+                answers = snapshot.answers ?? []
                 segments = ((snapshot.transcript ?? []) + (snapshot.partials ?? [])).map(\.visible)
                     + (snapshot.gaps ?? []).map(VisibleSegment.init(gap:))
                 sortTimeline()

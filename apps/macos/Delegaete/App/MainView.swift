@@ -455,6 +455,15 @@ struct MainView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(answer.state == .completed ? "Answer" : "Answer \(answer.state.rawValue)").font(.subheadline.bold())
             Text(answer.text).textSelection(.enabled)
+            if let citations = answer.citations, !citations.isEmpty {
+                Text("Sources").font(.caption.bold())
+                ForEach(citations) { citation in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text([citation.filename, citation.locator].filter { !$0.isEmpty }.joined(separator: " · "))
+                        Text("[source:\(citation.id)]").font(.caption.monospaced()).foregroundStyle(.secondary)
+                    }.textSelection(.enabled)
+                }
+            }
             if let error = answer.error { Text(error.message).foregroundStyle(.secondary) }
         }
     }

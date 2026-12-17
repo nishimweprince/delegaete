@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import Ajv from "ajv";
 import { emptyActivity, project } from "../src/session/projection";
-import type { WireMessage } from "../src/transport/wire.generated";
+import type { GenerationResult, WireMessage } from "../src/transport/wire.generated";
 
 const read = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
 const schema = read("../../../contracts/websocket/v1.schema.json");
@@ -36,6 +36,16 @@ test("a gap in durable sequence requires a canonical snapshot", () => {
   assert.equal(project(initial, fixture[3]), null);
   const final = project(initial, fixture[2])!;
   assert.equal(project(final, fixture[2]), final);
+});
+
+test("terminal citations pass the wire schema and survive projection", () => {
+  const terminal = fixture[6];
+  if (terminal.type !== "generation.terminal") throw new Error("Missing terminal fixture");
+  const citations: GenerationResult["citations"] = [{ id: "doc:3", filename: "notes.md", locator: "Retries" }];
+  const event = { ...terminal, payload: { ...terminal.payload, citations } };
+  const validate = new Ajv({ strict: false }).compile(schema);
+  assert.equal(validate(event), true, JSON.stringify(validate.errors));
+  assert.deepEqual(project({ ...emptyActivity, cursor: event.seq - 1 }, event)?.answers[0].citations, citations);
 });
 
 test("turning off one capture source preserves the other source status", () => {

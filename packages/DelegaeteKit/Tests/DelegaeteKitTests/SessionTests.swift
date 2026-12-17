@@ -8,15 +8,57 @@ import Session
 import Testing
 
 struct FixtureProvider: GenerationProvider {
+    var text = "A fixture response."
+
     func capabilities(for model: ModelID) -> ModelCapabilities { ModelCapabilities() }
     func listModels() -> [ModelDescriptor] { [] }
     func stream(_ request: GenerationRequest) -> AsyncThrowingStream<GenerationEvent, Error> {
         AsyncThrowingStream { continuation in
-            continuation.yield(.textDelta("A fixture response."))
+            continuation.yield(.textDelta(text))
             continuation.yield(.completion)
             continuation.finish()
         }
     }
+}
+
+@Test func citationsUsePinnedSourcesAcrossReplaySnapshotAndHistory() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = try SessionStore(directory: directory)
+    let coordinator = SessionCoordinator(store: store)
+    let text = "Start here [source:doc:3]. Repeat [source:doc:3]. Ignore [source:unselected:0]."
+    let session = try await coordinator.begin(.init(profileName: "Citations", configuration: "{}", consent: true,
+                                                    automatic: false, manualOnly: true, provider: "fixture", model: "fixture"),
+                                              provider: FixtureProvider(text: text)) { input in
+        PreparedGeneration(
+            request: GenerationRequest(id: input.generationId, model: "fixture", instructions: [],
+                                       input: [.text(input.question)], contextLimit: 8192, maxOutputTokens: 100,
+                                       includedSourceIDs: ["doc:3"]),
+            provenance: .object(["sources": .array([
+                .object(["id": .string("doc:3"), "filename": .string("notes.md"),
+                         "locator": .string("Retries"), "digest": .string("fixture-digest")]),
+            ])])
+        )
+    }
+    try await coordinator.transition(.active, sessionId: session)
+    _ = try await coordinator.ask(.init(text: "What should I read?"), sessionId: session)
+    try await waitUntil { try await !coordinator.answers(sessionId: session).isEmpty }
+    let replay = try await coordinator.subscribe(sessionId: session, afterSeq: 2)
+    let terminal = try #require(replay.initial.last { $0.type == "generation.terminal" }).payload.decode(GenerationResult.self)
+    #expect(terminal.text.contains("[source:doc:3]"))
+    #expect(!terminal.text.contains("unselected"))
+    #expect(terminal.citations?.map(\.id) == ["doc:3"])
+    #expect(terminal.citations?.first?.filename == "notes.md")
+    #expect(terminal.citations?.first?.locator == "Retries")
+
+    let snapshot = try await coordinator.subscribe(sessionId: session)
+    struct Snapshot: Decodable { let answers: [GenerationResult] }
+    let visible = try #require(snapshot.initial.first).payload.decode(Snapshot.self)
+    #expect(visible.answers.first?.citations == terminal.citations)
+    try await coordinator.transition(.ending, sessionId: session)
+    try await coordinator.transition(.ended, sessionId: session)
+    let reopened = SessionCoordinator(store: try SessionStore(directory: directory))
+    #expect(try await reopened.answers(sessionId: session).first?.citations == terminal.citations)
 }
 
 @Test func pausedSessionPublishesSourceRecoveryAndAcceptsTypedQuestions() async throws {

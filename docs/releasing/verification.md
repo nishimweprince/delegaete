@@ -59,6 +59,8 @@ The hybrid transcription fixtures cover startup without a Deepgram key and a rem
 
 The pairing expiry fixture advances a monotonic clock across the invitation, approved ticket, and grant deadlines. It checks that grant expiry invalidates the cookie and closes registered sockets. The live socket timer uses the same deadline as grant validation, so a wall-clock adjustment cannot shorten or extend the authorization window.
 
+The citation fixture checks that terminal answers remove unselected source IDs and preserve the cited filenames and section labels across replay, snapshot, and a database reopen. The Chrome fixture verifies that the companion renders those labels as text.
+
 ## Signed device run
 
 Use an explicitly authorized call with synthetic dialogue. Start with microphone and screen-recording permissions unset. Record the prompt and denial behavior, then grant access and confirm that local and remote utterances appear on the intended tracks. Verify that other applications do not appear in the remote track. Change the audio input and briefly interrupt it. Record the gap, revised source health, and correct label. Take a full-display screenshot using the configured hotkey and confirm that its review state precedes submission. Verify that cancelling review leaves the attachment out of the model request.

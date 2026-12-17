@@ -117,12 +117,35 @@ export interface GenerationResult {
   state: GenerationState;
   text: string;
   error?: ErrorInfo;
+  /**
+   * @maxItems 6
+   */
+  citations?:
+    | []
+    | [GenerationCitation]
+    | [GenerationCitation, GenerationCitation]
+    | [GenerationCitation, GenerationCitation, GenerationCitation]
+    | [GenerationCitation, GenerationCitation, GenerationCitation, GenerationCitation]
+    | [GenerationCitation, GenerationCitation, GenerationCitation, GenerationCitation, GenerationCitation]
+    | [
+        GenerationCitation,
+        GenerationCitation,
+        GenerationCitation,
+        GenerationCitation,
+        GenerationCitation,
+        GenerationCitation
+      ];
 }
 export interface ErrorInfo {
   code: string;
   message: string;
   retryable: boolean;
   retryAfterMs?: number;
+}
+export interface GenerationCitation {
+  id: string;
+  filename: string;
+  locator: string;
 }
 export interface AnswerPrefix {
   id: UUID;

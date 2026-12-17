@@ -62,6 +62,13 @@ public struct GenerationResult: Codable, Sendable {
     public let state: GenerationState
     public let text: String
     public let error: ServiceError?
+    public let citations: [GenerationCitation]?
+}
+
+public struct GenerationCitation: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let filename: String
+    public let locator: String
 }
 
 public struct CommandResult: Codable, Sendable {
@@ -131,6 +138,7 @@ public actor SessionCoordinator {
         var text = ""
         var usage: JSONValue?
         var sourceIDs: Set<String> = []
+        var sources: [GenerationCitation] = []
         var task: Task<Void, Never>?
         var lastCheckpoint = ContinuousClock.now
         var broadcastBytes = 0
@@ -419,10 +427,10 @@ public actor SessionCoordinator {
             let oldestVisible = transcript.segments.suffix(visibleSegments.count).first
             let transcriptCursor = try (earlier ? oldestVisible : nil).map { try Self.encodeCursor(sessionId: sessionId, segment: $0) }
             let answers = try Row.fetchAll(db, sql: """
-                SELECT id,state,answer_text FROM generation WHERE session_id=? AND state<>'running'
+                SELECT id,state,answer_text,failure_code,provenance_json FROM generation WHERE session_id=? AND state<>'running'
                 ORDER BY started_at DESC,id DESC LIMIT 8
-                """, arguments: [key]).reversed().map { row -> JSONValue in
-                    .object(["id": .string(row["id"]), "state": .string(row["state"]), "text": .string(row["answer_text"])])
+                """, arguments: [key]).reversed().compactMap { row -> JSONValue? in
+                    try Self.savedAnswer(row).map { try JSONValue.encode($0) }
                 }
             let gaps = try Self.gaps(db, sessionId: sessionId, recentLimit: 100).map { try JSONValue.encode($0) }
             var payload: [String: JSONValue] = [
@@ -487,17 +495,36 @@ public actor SessionCoordinator {
     public func answers(sessionId: UUID) throws -> [GenerationResult] {
         try store.database.read { db in
             try Row.fetchAll(db, sql: """
-                SELECT id,state,answer_text,failure_code FROM generation WHERE session_id=? AND state<>'running'
+                SELECT id,state,answer_text,failure_code,provenance_json FROM generation WHERE session_id=? AND state<>'running'
                 ORDER BY started_at,id
-                """, arguments: [sessionId.uuidString]).compactMap { row in
-                    let key: String = row["id"]
-                    let state: String = row["state"]
-                    guard let id = UUID(uuidString: key), let terminal = GenerationState(rawValue: state) else { return nil }
-                    let code: String? = row["failure_code"]
-                    return GenerationResult(id: id, state: terminal, text: row["answer_text"],
-                                            error: code.map { ServiceError($0, "The generation ended with an error.") })
-                }
+                """, arguments: [sessionId.uuidString]).compactMap(Self.savedAnswer)
         }
+    }
+
+    private static func savedAnswer(_ row: Row) -> GenerationResult? {
+        guard let id = UUID(uuidString: row["id"]), let state = GenerationState(rawValue: row["state"]) else { return nil }
+        let text: String = row["answer_text"]
+        let code: String? = row["failure_code"]
+        let provenance: String = row["provenance_json"]
+        return GenerationResult(id: id, state: state, text: text,
+                                error: code.map { ServiceError($0, "The generation ended with an error.") },
+                                citations: citations(in: text, from: storedSources(provenance)))
+    }
+
+    private static func storedSources(_ provenance: String) -> [GenerationCitation] {
+        struct Provenance: Decodable { let sources: [GenerationCitation]? }
+        return (try? JSONDecoder().decode(Provenance.self, from: Data(provenance.utf8)))?.sources ?? []
+    }
+
+    private static func citations(in text: String, from sources: [GenerationCitation]) -> [GenerationCitation]? {
+        var seen: Set<String> = []
+        let references = text.matches(of: /\[source:([A-Za-z0-9:-]{1,100})\]/).compactMap { match -> GenerationCitation? in
+            let id = String(match.1)
+            guard seen.insert(id).inserted, let source = sources.first(where: { $0.id == id }) else { return nil }
+            return GenerationCitation(id: id, filename: String(source.filename.unicodeScalars.prefix(256)),
+                                      locator: String(source.locator.unicodeScalars.prefix(128)))
+        }
+        return references.isEmpty ? nil : Array(references.prefix(6))
     }
 
     private static func segments(_ db: Database, sessionId: UUID, cursor: SegmentCursor?, limit: Int) throws -> TranscriptPage {
@@ -817,6 +844,7 @@ private extension SessionCoordinator {
             }
         }
         active?.sourceIDs = Set(prepared.request.includedSourceIDs)
+        active?.sources = Self.storedSources(provenance).filter { prepared.request.includedSourceIDs.contains($0.id) }
         if let start = timing[id]?.started { timing[id]?.sample.preparationMs = Self.elapsedMs(since: start) }
         return true
     }
@@ -921,7 +949,8 @@ private extension SessionCoordinator {
                              generation.id.uuidString, sessionID.uuidString])
         return try SessionStore.appendEvent(db, sessionId: sessionID, type: "generation.terminal",
                                             payload: .encode(GenerationResult(id: generation.id, state: state,
-                                                                               text: text, error: error)))
+                                                                               text: text, error: error,
+                                                                               citations: citations(in: text, from: generation.sources))))
     }
 
     func dispatchPending(sessionId: UUID) {
