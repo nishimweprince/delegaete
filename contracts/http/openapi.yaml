@@ -1,0 +1,134 @@
+openapi: 3.1.0
+info:
+  title: Delegaete LAN Companion
+  version: 1.0.0
+servers:
+  - url: https://{host}:{port}/api/v1
+    variables:
+      host: {default: delegaete.local}
+      port: {default: '8443'}
+security:
+  - grant: []
+paths:
+  /pair/exchange:
+    post:
+      operationId: exchangeInvite
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, deviceLabel]
+              properties:
+                token: {type: string, minLength: 43, maxLength: 43}
+                deviceLabel: {type: string, minLength: 1, maxLength: 80}
+      responses:
+        '202':
+          description: Wait for approval on the Mac.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ticket, displayCode, expiresAt]
+                properties:
+                  ticket: {type: string}
+                  displayCode: {type: string, pattern: '^[0-9]{6}$'}
+                  expiresAt: {type: integer, description: Unix epoch milliseconds}
+        '410': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
+  /pair/claim:
+    post:
+      operationId: claimGrant
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ticket]
+              properties:
+                ticket: {type: string}
+      responses:
+        '202': {description: Approval is pending. Poll after two seconds.}
+        '200':
+          description: Approved.
+          headers:
+            Set-Cookie:
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sessionId]
+                properties:
+                  sessionId: {type: [string, 'null'], format: uuid}
+        '410': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
+  /session:
+    get:
+      operationId: liveSession
+      responses:
+        '200':
+          description: Current session state.
+          content:
+            application/json:
+              schema: {$ref: '../websocket/v1.schema.json#/definitions/SessionStatus'}
+        '204': {description: The grant is waiting for a session.}
+        default: {$ref: '#/components/responses/Error'}
+  /session/transcript:
+    get:
+      operationId: transcriptPage
+      parameters:
+        - in: query
+          name: before
+          schema: {type: string}
+        - in: query
+          name: limit
+          schema: {type: integer, minimum: 1, maximum: 100, default: 100}
+      responses:
+        '200':
+          description: Finalized transcript in time order.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [segments, hasMore]
+                properties:
+                  segments:
+                    type: array
+                    items: {$ref: '../websocket/v1.schema.json#/definitions/TranscriptSegment'}
+                  cursor: {type: string}
+                  hasMore: {type: boolean}
+        default: {$ref: '#/components/responses/Error'}
+  /unpair:
+    post:
+      operationId: revokeCurrentGrant
+      responses:
+        '204': {description: Grant revoked and cookie cleared.}
+        default: {$ref: '#/components/responses/Error'}
+  /ws:
+    get:
+      operationId: liveSocket
+      description: HTTPS Upgrade with the exact companion Origin and delegaete.v1 subprotocol.
+      responses:
+        '101': {description: Upgraded to the companion WebSocket protocol.}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    grant:
+      type: apiKey
+      in: cookie
+      name: __Host-delegaete
+  responses:
+    Error:
+      description: Typed request error.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error: {$ref: '../websocket/v1.schema.json#/definitions/ErrorInfo'}

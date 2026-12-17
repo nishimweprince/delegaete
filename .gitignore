@@ -1,0 +1,15 @@
+.DS_Store
+.build/
+.swiftpm/
+DerivedData/
+node_modules/
+dist/
+artifacts/
+*.xcuserstate
+xcuserdata/
+.env
+.env.*
+*.p12
+*.p8
+__pycache__/
+*.provisionprofile

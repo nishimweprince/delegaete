@@ -1,0 +1,9 @@
+[
+  {"v":1,"type":"client.hello","payload":{"sessionId":null,"afterSeq":null}},
+  {"v":1,"type":"session.snapshot","sessionId":"00000000-0000-4000-8000-000000000001","seq":1,"payload":{"status":{"id":"00000000-0000-4000-8000-000000000001","state":"active","autoEnabled":false,"manualOnly":false,"sources":{"remote":"ready"}},"transcript":[],"answers":[],"activeAnswer":null,"cursor":1}},
+  {"v":1,"type":"transcript.final","sessionId":"00000000-0000-4000-8000-000000000001","seq":2,"payload":{"id":"00000000-0000-4000-8000-000000000002","turnId":"00000000-0000-4000-8000-000000000003","source":"remote","startMs":180,"endMs":1190,"text":"How would you handle retries?"}},
+  {"v":1,"type":"generation.started","sessionId":"00000000-0000-4000-8000-000000000001","seq":3,"payload":{"id":"00000000-0000-4000-8000-000000000004","trigger":"manual","question":"How would you handle retries?"}},
+  {"v":1,"type":"generation.delta","sessionId":"00000000-0000-4000-8000-000000000001","payload":{"id":"00000000-0000-4000-8000-000000000004","utf8Offset":0,"text":"Café"}},
+  {"v":1,"type":"generation.delta","sessionId":"00000000-0000-4000-8000-000000000001","payload":{"id":"00000000-0000-4000-8000-000000000004","utf8Offset":5,"text":" retries"}},
+  {"v":1,"type":"generation.terminal","sessionId":"00000000-0000-4000-8000-000000000001","seq":4,"payload":{"id":"00000000-0000-4000-8000-000000000004","state":"completed","text":"Use capped exponential backoff."}}
+]
