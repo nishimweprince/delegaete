@@ -82,14 +82,26 @@ struct MainView: View {
                             Task { await model.downloadModels() }
                         }.disabled(model.modelDownloadInProgress)
                     }
-                    LabeledContent("Provider", value: effective.configuration.llm.adapter.rawValue)
-                    LabeledContent("Profile model", value: effective.configuration.llm.model)
-                    TextField("Model override", text: $model.selectedModelOverride)
-                    HStack {
-                        Button("Discover Models") { Task { await model.discoverModels() } }
-                        if !model.modelList.isEmpty {
-                            Menu("Choose Model") {
-                                ForEach(model.modelList, id: \.self) { id in Button(id) { model.selectedModelOverride = id } }
+                    if model.usesMLX {
+                        LabeledContent("Answer engine", value: "On-device MLX")
+                        LabeledContent("Answer model", value: "Qwen2.5 1.5B Instruct (4-bit)")
+                        if !model.mlxInstalled {
+                            HStack {
+                                Text("Run scripts/setup-mlx.sh once to install the answer model.")
+                                    .textSelection(.enabled)
+                                Button("Check Installation") { model.refreshMLX() }
+                            }
+                        }
+                    } else {
+                        LabeledContent("Provider", value: effective.configuration.llm.adapter.rawValue)
+                        LabeledContent("Profile model", value: effective.configuration.llm.model)
+                        TextField("Model override", text: $model.selectedModelOverride)
+                        HStack {
+                            Button("Discover Models") { Task { await model.discoverModels() } }
+                            if !model.modelList.isEmpty {
+                                Menu("Choose Model") {
+                                    ForEach(model.modelList, id: \.self) { id in Button(id) { model.selectedModelOverride = id } }
+                                }
                             }
                         }
                     }
@@ -112,7 +124,7 @@ struct MainView: View {
                     .disabled(!model.consent || model.effective == nil || model.busy)
             }
         }.formStyle(.grouped)
-            .disabled(model.status != nil)
+            .disabled(model.status != nil || model.busy)
             .confirmationDialog("Remove this workspace profile and its index?", isPresented: $deleteProfile) {
                 Button("Remove Profile", role: .destructive) { Task { await model.removeProfile() } }
             }
@@ -187,7 +199,7 @@ struct MainView: View {
                     }.frame(minWidth: 250)
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 14) {
-                            Text("Answers").font(.headline)
+                            Text(model.generationBackend == "mlx" ? "On-device Answers" : "Answers").font(.headline)
                             ForEach(model.answers, id: \.id) { answer in answerView(answer) }
                             if let active = model.activeAnswer {
                                 Text(active.question ?? "Answer in progress").font(.headline)

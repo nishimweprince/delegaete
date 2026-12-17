@@ -150,7 +150,9 @@ protocol GenerationProvider: Sendable {
 
 - **OpenAI-compatible.** Stream Chat Completions and optionally use `/v1/models`. Use explicit model capabilities and conservative limits where discovery lacks metadata. Require HTTPS for non-loopback endpoints and allow explicit local loopback configuration. Scope authorization headers to the configured origin.
 
-- **Priority.** These two adapters ship in V1. Named Azure OpenAI, Anthropic, Gemini, Groq, OpenRouter, Ollama and LM Studio adapters are later candidates. Compatible servers can qualify through the generic contract.
+- **On-device MLX.** When an answer provider key is absent, use the installed 4-bit Qwen2.5 1.5B Instruct model on Apple Silicon after one-time setup. Stream text from a local worker with screenshot OCR as text input. Keep the worker offline and pass input through a private pipe. Keep transcription settings independent of answer generation.
+
+- **Other providers.** Named Azure OpenAI, Anthropic, Gemini, Groq, OpenRouter, Ollama and LM Studio adapters are later candidates. Compatible servers can qualify through the generic contract.
 
 Users manage provider keys on the Mac. Keychain items are linked by opaque identifiers. Never serialize key material into profiles, session records, diagnostics or the companion.
 

@@ -12,7 +12,9 @@ scripts/build.sh
 open .build/macos/Build/Products/Debug/Delegaete.app
 ```
 
-Choose the sample workspace in examples/workspaces/software-engineer. Set a provider key on the Mac and download the verified models for local transcription. Select and authorize the capture sources, then confirm consent and start a session. Manual-only sessions support typed questions without capture.
+Choose the sample workspace in `examples/workspaces/software-engineer`. Download the verified models for local transcription, select your capture sources, and confirm consent before starting. Manual-only sessions support typed questions without capture.
+
+With no answer provider API key, Delegaete uses MLX with Qwen2.5 1.5B Instruct (4-bit). Install uv and run `scripts/setup-mlx.sh` once from the source checkout. Setup downloads the runtime and weights. Afterward, the Mac can generate and stream answers offline, including replies to paired phones. Screenshots contribute extracted text. Saving a compatible provider key in Prepare selects the workspace's configured provider for the next session. [uv install instructions](https://docs.astral.sh/uv/getting-started/installation/) · [MLX LM](https://github.com/ml-explore/mlx-lm) · [Model card](https://huggingface.co/mlx-community/Qwen2.5-1.5B-Instruct-4bit)
 
 Use the pairing panel to enable LAN sharing. Install the Mac’s public CA using a user-controlled transfer, scan the QR, and confirm the matching code. The packaged app embeds the companion and requires no Node runtime.
 

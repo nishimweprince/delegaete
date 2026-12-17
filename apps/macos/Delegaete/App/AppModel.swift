@@ -77,6 +77,9 @@ final class AppModel {
     var modelDownloadInProgress = false
     var modelList: [String] = []
     var selectedModelOverride = ""
+    private(set) var mlxInstalled = false
+    private(set) var generationBackend: String?
+    private var sessionSupportsImages = false
     var status: SessionStatus?
     private(set) var storageUnavailable = false
     var levels: [AudioSource: Float] = [:]
@@ -145,7 +148,10 @@ final class AppModel {
         !storageUnavailable && status?.state == .active && status?.manualOnly == false && consent && displayID != nil && screenPermission
     }
 
-    var supportsImages: Bool { (pinned ?? effective)?.configuration.llm.supportsImages ?? false }
+    var usesMLX: Bool { effective?.configuration.llm.auth != .bearer || !providerKeySet }
+    var supportsImages: Bool { sessionSupportsImages }
+
+    private var mlxDirectory: URL? { try? SessionStore.defaultDirectory().appending(path: "MLX") }
 
     private var providerKeyID: UUID {
         if effective?.configuration.llm.adapter == .compatible { return profileID ?? Self.openAIKey }
@@ -181,6 +187,7 @@ final class AppModel {
             await refreshCaptureChoices()
             await validateModels()
             refreshKeys()
+            refreshMLX()
             observeSystemEvents()
             hotkeys.callback = { [weak self] action in
                 Task { @MainActor [weak self] in
@@ -328,15 +335,28 @@ final class AppModel {
         deepgramKeySet = (try? ProviderKeychain.read(Self.deepgramKey)) != nil
     }
 
+    func refreshMLX() {
+        mlxInstalled = mlxDirectory.map(MLXGenerationProvider.isInstalled(in:)) ?? false
+    }
+
     func discoverModels() async {
         guard let settings = effective?.configuration.llm else { return }
-        do { modelList = try await provider(settings).listModels().map(\.id).sorted() }
+        do {
+            let (provider, _, _) = try generation(settings)
+            modelList = try await provider.listModels().map(\.id).sorted()
+        }
         catch { report(error) }
     }
 
-    private func provider(_ model: WorkspaceProfile.Model) throws -> HTTPGenerationProvider {
+    private func generation(_ model: WorkspaceProfile.Model) throws -> (any GenerationProvider, ModelID, String) {
         let key = model.auth == .bearer ? try ProviderKeychain.read(providerKeyID) : nil
-        return try HTTPGenerationProvider(adapter: model.adapter, endpoint: model.endpoint, key: key, capabilities: model.capabilities)
+        if let key, !key.isEmpty {
+            let provider = try HTTPGenerationProvider(adapter: model.adapter, endpoint: model.endpoint, key: key,
+                                                      capabilities: model.capabilities)
+            return (provider, selectedModelOverride.isEmpty ? model.model : selectedModelOverride, model.adapter.rawValue)
+        }
+        let directory = try SessionStore.defaultDirectory().appending(path: "MLX")
+        return (try MLXGenerationProvider(runtime: directory), MLXGenerationProvider.modelID, "mlx")
     }
 
     func start() async {
@@ -353,15 +373,14 @@ final class AppModel {
             }
             indexSummary = try await index.refresh(profile: profileID, directory: directory)
             let model = profile.configuration.llm
-            let generationProvider = try provider(model)
-            let modelID = selectedModelOverride.isEmpty ? model.model : selectedModelOverride
-            let limits = try generationProvider.capabilities(for: modelID)
+            let (generationProvider, modelID, providerName) = try generation(model)
+            let limits = try await generationProvider.capabilities(for: modelID)
             let preparedSpeech = manualOnly ? nil : try await buildSpeech(profile)
             guard captureAdmission == admission else { throw captureSuspended }
             let config = SessionStart(profileId: profileID, profileName: profiles.first(where: { $0.id == profileID })?.name ?? directory.lastPathComponent,
                                       configuration: String(decoding: try JSONEncoder().encode(profile), as: UTF8.self),
                                       consent: consent, automatic: automatic, manualOnly: manualOnly,
-                                      provider: model.adapter.rawValue, model: modelID)
+                                      provider: providerName, model: modelID)
             let id = try await coordinator.begin(config, provider: generationProvider) { input in
                 let result = try await index.retrieve(profile: profileID, query: input.question,
                                                       maxChunks: profile.configuration.retrieval.maxChunks,
@@ -392,6 +411,8 @@ final class AppModel {
             }
             started = id
             pinned = profile
+            generationBackend = providerName
+            sessionSupportsImages = limits.images
             resetLiveView()
             status = await coordinator.status()
             await listener.pairing.setSession(id)
@@ -471,6 +492,8 @@ final class AppModel {
             consent = false
             automatic = false
             pinned = nil
+            generationBackend = nil
+            sessionSupportsImages = false
             invitationURL = nil
             await refreshHistory()
         } catch {
