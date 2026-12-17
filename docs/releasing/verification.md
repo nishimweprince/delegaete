@@ -37,6 +37,8 @@ Packaging runs the verification script after stapling. Run the script separately
 
 Run `scripts/package.sh --source-only` to produce the committed source archive and `artifacts/source-manifest.json` on a development Mac. This mode needs Git and Python 3. Both manifests identify the archived commit and record SHA-256 checksums for the source archive, lockfiles, and model setup inputs. The signed packaging command adds the verified DMG checksum and Xcode version to `artifacts/release-manifest.json`.
 
+Resource preparation collects the notices for installed dependencies. Six pinned Radix npm packages omit their license file, so the collector uses the checksum-verified copy shipped with Radix Tabs. That copy matches the upstream license at the omitted packages’ published Git revision. Resource preparation reports any installed npm package whose license text is still missing. [Pinned Radix Primitives license](https://github.com/radix-ui/primitives/blob/fcef0668a5c827e5a4baac405474d75680f9a4eb/LICENSE)
+
 ## Development host checks
 
 The available arm64 host uses Command Line Tools. The build script can create an ad hoc development bundle for local launch checks in this environment. Developer ID signing, notarization, Xcode UI tests, physical phone trust and hotspot checks, live provider smoke tests, and the reference-hardware benchmark require the corresponding external prerequisites.
