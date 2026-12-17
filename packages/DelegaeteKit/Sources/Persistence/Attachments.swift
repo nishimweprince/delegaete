@@ -92,10 +92,12 @@ public actor AttachmentStore {
     }
 
     public func delete(_ id: UUID, sessionId: UUID) async throws {
-        try await store.database.write { db in
+        let marked = try await store.database.write { db in
             try db.execute(sql: "UPDATE attachment SET state='deleting',ocr_text='' WHERE id=? AND session_id=?",
                            arguments: [id.uuidString, sessionId.uuidString])
+            return db.changesCount == 1
         }
+        guard marked else { return }
         try await removeFilesAndRecord(id, sessionId: sessionId)
     }
 

@@ -288,7 +288,10 @@ struct MainView: View {
                                 DisclosureGroup("Extracted text") {
                                     Text(card.ocr.isEmpty ? "No text recognized" : card.ocr).textSelection(.enabled)
                                 }.frame(maxWidth: 175)
-                                Button("Delete Screenshot", role: .destructive) { Task { await model.removeAttachment(card.id) } }
+                                Button("Delete Screenshot", role: .destructive) {
+                                    guard let sessionId = model.status?.id else { return }
+                                    Task { await model.removeAttachment(card.id, sessionId: sessionId) }
+                                }
                             }.padding(8).background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
                         }
                     }
@@ -327,14 +330,17 @@ struct MainView: View {
                             Button("Delete Session…", role: .destructive) { deleteSession = true }
                         }
                         if model.historyCursor != nil {
-                            Button("Load Earlier Transcript") { Task { await model.loadHistory(model.historyID, append: true) } }
+                            Button("Load Earlier Transcript") { Task { await model.loadEarlierHistory() } }
+                                .disabled(model.historyLoading)
                         }
                         ForEach(model.historicalTimeline) { transcriptRow($0, canAsk: false) }
                         ForEach(model.historicalAnswers, id: \.id) { answerView($0) }
                         ForEach(model.historicalAttachments) { attachment in
                             HStack {
                                 Text(attachment.state == "missing" ? "Screenshot unavailable" : "Saved screenshot")
-                                Button("Delete Screenshot", role: .destructive) { Task { await model.removeAttachment(attachment.id) } }
+                                Button("Delete Screenshot", role: .destructive) {
+                                    Task { await model.removeAttachment(attachment.id, sessionId: attachment.sessionId) }
+                                }
                             }
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).padding()

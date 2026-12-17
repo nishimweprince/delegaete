@@ -162,6 +162,37 @@ struct FixtureProvider: GenerationProvider {
     #expect(remaining == 0)
 }
 
+@Test func deletingSavedScreenshotUsesItsOwnSessionWhileAnotherIsLive() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let files = FileManager.default
+    defer { try? files.removeItem(at: directory) }
+    let store = try SessionStore(directory: directory)
+    let coordinator = SessionCoordinator(store: store)
+    let config = SessionStart(profileName: "Synthetic", configuration: "{}", consent: true,
+                              automatic: false, manualOnly: true, provider: "", model: "")
+    let attachments = AttachmentStore(store: store)
+    let old = try await coordinator.begin(config)
+    try await coordinator.transition(.active, sessionId: old)
+    let saved = try await attachments.insert(sessionId: old, image: Data([1]), preview: Data([2]), ocr: "History")
+    try await coordinator.transition(.ending, sessionId: old)
+    try await coordinator.transition(.ended, sessionId: old)
+    let live = try await coordinator.begin(config)
+    try await coordinator.transition(.active, sessionId: live)
+    let current = try await attachments.insert(sessionId: live, image: Data([3]), preview: Data([4]), ocr: "Live")
+    let oldFolder = store.attachmentDirectory.appending(path: old.uuidString)
+    let liveFolder = store.attachmentDirectory.appending(path: live.uuidString)
+    let unrelated = liveFolder.appending(path: "\(saved.id.uuidString).jpg")
+    try Data([5]).write(to: unrelated)
+
+    try await attachments.delete(saved.id, sessionId: live)
+    #expect(files.fileExists(atPath: unrelated.path))
+    #expect(try await attachments.records(sessionId: old).map(\.id) == [saved.id])
+    try await attachments.delete(saved.id, sessionId: saved.sessionId)
+    #expect(try files.contentsOfDirectory(atPath: oldFolder.path).isEmpty)
+    #expect(try await attachments.records(sessionId: old).isEmpty)
+    #expect(try await attachments.load(current.id, sessionId: live).preview == Data([4]))
+}
+
 @Test func failedAttachmentWritesLeaveNoFilesOrReviewRecord() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     let files = FileManager.default

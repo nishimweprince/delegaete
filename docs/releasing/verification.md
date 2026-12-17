@@ -55,6 +55,8 @@ The crash fixture kills a separate SQLite writer with a committed answer checkpo
 
 Attachment fixtures block creation of the session folder and reject the database insert after both files are written. They verify that neither failure leaves a review record, that a rejected insert removes both files, and that a retry succeeds. A separate startup fixture checks that recovery marks a screenshot with a missing preview, removes an orphan file, and preserves a complete screenshot.
 
+The attachment deletion fixture opens a new session before removing a screenshot from history. It verifies that the saved screenshot and preview are removed from their original session and that the live session's files are preserved. In the Mac History view, verify that repeated clicks on Load Earlier Transcript do not duplicate rows and that switching sessions during a load displays only the selected session.
+
 The hybrid transcription fixtures cover startup without a Deepgram key and a remote-track cloud disconnect. They verify the new local epoch and recorded gap interval, rejection of stale cloud results, and continued cloud transcription on the microphone track. The cloud-only fixture checks that the configuration still requires a cloud engine.
 
 The pairing expiry fixture advances a monotonic clock across the invitation, approved ticket, and grant deadlines. It checks that grant expiry invalidates the cookie and closes registered sockets. The live socket timer uses the same deadline as grant validation, so a wall-clock adjustment cannot shorten or extend the authorization window.

@@ -132,6 +132,8 @@ final class AppModel {
     var historicalAnswers: [GenerationResult] = []
     var historicalAttachments: [AttachmentRecord] = []
     var historyCursor: String?
+    private(set) var historyLoading = false
+    @ObservationIgnored private var historyLoadID = UUID()
     var providerKeySet = false
     var deepgramKeySet = false
 
@@ -604,12 +606,12 @@ final class AppModel {
         }
     }
 
-    func removeAttachment(_ id: UUID) async {
-        guard let session = status?.id ?? historyID.flatMap(UUID.init(uuidString:)), let attachmentStore else { return }
+    func removeAttachment(_ id: UUID, sessionId: UUID) async {
+        guard let attachmentStore else { return }
         do {
-            try await attachmentStore.delete(id, sessionId: session)
-            attachmentCards.removeAll { $0.id == id }
-            historicalAttachments.removeAll { $0.id == id }
+            try await attachmentStore.delete(id, sessionId: sessionId)
+            if status?.id == sessionId { attachmentCards.removeAll { $0.id == id } }
+            historicalAttachments.removeAll { $0.id == id && $0.sessionId == sessionId }
         } catch { report(error) }
     }
 
@@ -635,36 +637,55 @@ final class AppModel {
         catch { report(error) }
     }
 
-    func loadHistory(_ id: String?, append: Bool = false) async {
+    func loadHistory(_ id: String?) async {
+        let request = UUID()
+        historyLoadID = request
         historyID = id
-        if !append {
-            historicalAnswers = []
-            historicalSegments = []
-            historicalGaps = []
-            historicalAttachments = []
-            historyCursor = nil
-        }
+        historicalAnswers = []
+        historicalSegments = []
+        historicalGaps = []
+        historicalAttachments = []
+        historyCursor = nil
+        historyLoading = false
         guard let uuid = id.flatMap(UUID.init(uuidString:)), let coordinator else { return }
+        historyLoading = true
+        defer { if historyLoadID == request { historyLoading = false } }
         do {
-            let page = try await coordinator.transcript(sessionId: uuid, before: append ? historyCursor : nil,
-                                                        historical: true)
+            let page = try await coordinator.transcript(sessionId: uuid, before: nil, historical: true)
             let answers = try await coordinator.answers(sessionId: uuid)
-            let gaps = append ? historicalGaps : try await coordinator.historicalAudioGaps(sessionId: uuid)
+            let gaps = try await coordinator.historicalAudioGaps(sessionId: uuid)
             let attachments = try await attachmentStore?.records(sessionId: uuid) ?? []
-            guard historyID == id else { return }
-            historicalSegments = page.segments + historicalSegments
+            guard historyLoadID == request else { return }
+            historicalSegments = page.segments
             historicalGaps = gaps
             historyCursor = page.cursor
             historicalAnswers = answers
             historicalAttachments = attachments
-        } catch { report(error) }
+        } catch {
+            if historyLoadID == request { report(error) }
+        }
+    }
+
+    func loadEarlierHistory() async {
+        guard !historyLoading, let cursor = historyCursor, let id = historyID.flatMap(UUID.init(uuidString:)), let coordinator else { return }
+        let request = historyLoadID
+        historyLoading = true
+        defer { if historyLoadID == request { historyLoading = false } }
+        do {
+            let page = try await coordinator.transcript(sessionId: id, before: cursor, historical: true)
+            guard historyLoadID == request else { return }
+            historicalSegments = page.segments + historicalSegments
+            historyCursor = page.cursor
+        } catch {
+            if historyLoadID == request { report(error) }
+        }
     }
 
     func deleteHistory() async {
         guard let id = historyID.flatMap(UUID.init(uuidString:)), let store else { return }
         do {
             try await store.deleteSession(id)
-            await loadHistory(nil)
+            if historyID.flatMap(UUID.init(uuidString:)) == id { await loadHistory(nil) }
             await refreshHistory()
         } catch { report(error) }
     }
