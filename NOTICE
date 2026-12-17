@@ -1,0 +1,4 @@
+Delegaete source is distributed under Apache License 2.0.
+
+Third-party components and their licenses remain subject to their own terms.
+Model weights are downloaded separately with pinned SHA-256 digests.

@@ -1,0 +1,57 @@
+name: Release candidate
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  notarize:
+    runs-on: macos-26
+    environment: release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --global pnpm@12.21.0
+      - run: scripts/bootstrap.sh
+      - run: pnpm --dir apps/companion test
+      - run: swift test --package-path packages/DelegaeteKit --disable-xctest
+      - name: Sign and notarize
+        env:
+          DELEGAETE_CERT_P12: ${{ secrets.DELEGAETE_CERT_P12 }}
+          DELEGAETE_CERT_PASSWORD: ${{ secrets.DELEGAETE_CERT_PASSWORD }}
+          DELEGAETE_SIGN_IDENTITY: ${{ secrets.DELEGAETE_SIGN_IDENTITY }}
+          DELEGAETE_TEAM_ID: ${{ secrets.DELEGAETE_TEAM_ID }}
+          DELEGAETE_APPLE_ID: ${{ secrets.DELEGAETE_APPLE_ID }}
+          DELEGAETE_NOTARY_PASSWORD: ${{ secrets.DELEGAETE_NOTARY_PASSWORD }}
+          DELEGAETE_PROFILE: ${{ secrets.DELEGAETE_PROFILE }}
+        run: |
+          set -euo pipefail
+          release_tmp="$(mktemp -d)"
+          release_keychain="$release_tmp/release.keychain-db"
+          release_password="$(openssl rand -hex 24)"
+          trap 'security delete-keychain "$release_keychain" || true; rm -rf "$release_tmp"' EXIT
+          printf '%s' "$DELEGAETE_CERT_P12" | base64 -D > "$release_tmp/signing.p12"
+          security create-keychain -p "$release_password" "$release_keychain"
+          security set-keychain-settings -lut 21600 "$release_keychain"
+          security unlock-keychain -p "$release_password" "$release_keychain"
+          security import "$release_tmp/signing.p12" -k "$release_keychain" -P "$DELEGAETE_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$release_password" "$release_keychain"
+          security list-keychains -d user -s "$release_keychain"
+          export DELEGAETE_NOTARY_PROFILE=delegaete-release
+          if [[ -n "$DELEGAETE_PROFILE" ]]; then
+            export DELEGAETE_PROVISIONING_PROFILE="$release_tmp/Delegaete.provisionprofile"
+            printf '%s' "$DELEGAETE_PROFILE" | base64 -D > "$DELEGAETE_PROVISIONING_PROFILE"
+          fi
+          xcrun notarytool store-credentials "$DELEGAETE_NOTARY_PROFILE" --apple-id "$DELEGAETE_APPLE_ID" \
+            --team-id "$DELEGAETE_TEAM_ID" --password "$DELEGAETE_NOTARY_PASSWORD"
+          scripts/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Delegaete-arm64
+          path: |
+            artifacts/Delegaete-arm64.dmg
+            artifacts/Delegaete-arm64.dmg.sha256
+            artifacts/Delegaete-*-source.tar.gz
+            artifacts/release-manifest.json
+          if-no-files-found: error

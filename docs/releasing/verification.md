@@ -1,0 +1,31 @@
+# Release verification
+
+Use full Xcode and a clean Apple Silicon Mac. Run scripts/package.sh with an authorized Developer ID Application identity, Team ID, and notarytool Keychain profile. The verification script checks the ticket, signature, Gatekeeper assessment, architecture, and embedded resources.
+
+| Milestone | Required acceptance evidence |
+| --- | --- |
+| Platform spike | Signed screenshot and hotkey tests, permitted call-app filtering and separate tracks, and pairing on physical phones. |
+| Live transcript | Dual-track fixture and live runs with stable labels, permission changes, input reroutes, gaps and fallback. |
+| Context and generation | Scoped retrieval, both live provider smoke tests, automatic deduplication, preemption, cancel, and confirmed image or OCR handoff. |
+| Companion and persistence | Safari and Chrome over peer-reachable Wi-Fi and hotspot, replay, revocation, interrupted launch, migration, and deletion. |
+| Release | Device matrix, accessibility, performance and 60-minute soak, license audit, signing, notarization, and clean-Mac installation. |
+
+Record supported OS, browser, phone, and network combinations with the tested app checksum. Verify Keychain access from the signed app before and after an update. Track device, live provider, and signing checks as pending until they run. Review the resolved Swift and npm licenses, bundled font, and native inference library. Model weights in LocalModels.swift are acquired separately from pinned revisions.
+
+The workspace has no configured publishing destination or release credentials.
+
+## Development host checks
+
+The available arm64 host uses Command Line Tools. The build script can create an ad hoc development bundle for local launch checks in this environment. Developer ID signing, notarization, Xcode UI tests, physical phone trust and hotspot checks, live provider smoke tests, and the reference-hardware benchmark require the corresponding external prerequisites.
+
+The development host built the companion and native bridge, passed the Swift and companion test suites, and launched an ad hoc arm64 app into an isolated SQLite store. Silero and Whisper detected and transcribed both synthetic tracks. The host has no valid code-signing identity or configured Git remote. These development checks leave the signed release, phone, live service, and reference performance rows open. The loopback test uses an ephemeral CA to verify real HTTPS cookie pairing, Origin rejection, a WSS snapshot, live gap delivery, and socket closure on revocation. Browser and Swift tests verify that a canonical snapshot retains recorded gaps. The provider fixtures verify OpenAI request serialization with storage disabled, image bytes in both adapters, and OpenAI-compatible streaming over loopback HTTP. They also cover model discovery, throttling, redirect rejection, manual preemption, and cancellation that preserves visible text.
+
+## Signed device run
+
+Use an explicitly authorized call with synthetic dialogue. Start with microphone and screen-recording permissions unset. Record the prompt and denial behavior, then grant access and confirm that local and remote utterances appear on the intended tracks. Verify that other applications do not appear in the remote track. Change the audio input and briefly interrupt it. Record the gap, revised source health, and correct label. Take a full-display screenshot using the configured hotkey and confirm that its review state precedes submission. Verify that cancelling review leaves the attachment out of the model request.
+
+For each phone and network combination, install the exported public CA on the phone using a user-controlled transfer. Compare its SHA-256 fingerprint before trusting it. Open the QR link, compare the approval code on the Mac and phone, and approve the browser. Confirm a denied or revoked browser cannot read the transcript. Issue the same ask before and after a disconnect and inspect history for a single answer. Repeat on shared Wi-Fi and a hotspot that permits peers to reach one another.
+
+Run the provider checks with credentials configured on the Mac. Use separate sessions for cloud STT with fallback, local STT, OpenAI, and OpenAI-compatible generation. Use synthetic input for screenshot transmission. Record the provider and model, whether streaming and cancellation work, and the observed request outcome. Keep keys and transcripts out of the evidence report.
+
+Before distribution, export timing results and document the reference hardware, device matrix, soak duration, accessibility observations, app checksum, and any failed cases. Run Gatekeeper assessment and install the notarized DMG on a clean supported Mac before publishing the tagged artifacts.
