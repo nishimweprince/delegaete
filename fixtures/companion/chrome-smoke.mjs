@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createRequire } from "node:module";
+import { setTimeout as delay } from "node:timers/promises";
 
 const require = createRequire(resolve(".build/companion-browser-check/package.json"));
 const AxeBuilder = require("@axe-core/playwright").default;
@@ -32,6 +33,8 @@ snapshot.payload.transcriptCursor = "oldest-visible";
 snapshot.payload.hasEarlierTranscript = true;
 const previous = { ...messages[2].payload, id: "50C9CE35-40DB-45CA-BEE6-36F017E729FC", text: "An earlier transcript entry.", startMs: 10 };
 let requested;
+let wire;
+const paints = [];
 let browser;
 try {
   browser = await chromium.launch({ executablePath: process.env.DELEGAETE_CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: true });
@@ -44,11 +47,14 @@ try {
     return route.fulfill({ json: { segments: [previous], hasMore: false } });
   });
   await page.routeWebSocket(/\/api\/v1\/ws$/, socket => {
+    wire = socket;
     socket.onMessage(message => {
-      if (JSON.parse(String(message)).type === "client.hello") {
+      const parsed = JSON.parse(String(message));
+      if (parsed.type === "client.hello") {
         socket.send(JSON.stringify(snapshot));
         socket.send(JSON.stringify({ v: 1, type: "session.ready", sessionId: snapshot.sessionId, payload: {} }));
       }
+      if (parsed.type === "generation.paint") paints.push(parsed);
     });
   });
   await page.goto(origin);
@@ -72,7 +78,51 @@ try {
   for (const result of [light, dark]) assert.deepEqual(result.violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) })), []);
   assert.equal(await page.evaluate(() => window.innerWidth), 375);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
-  console.log(`Chrome ${browser.version()} phone viewport: cursor paging, keyboard focus and tabs, light and dark accessibility scans, and largest text width passed.`);
+  await page.getByText("Settings", { exact: true }).click();
+
+  const send = event => wire.send(JSON.stringify(event));
+  const started = messages[3];
+  const delta = messages[4];
+  const terminal = messages[6];
+  const oldId = "50C9CE35-40DB-45CA-BEE6-36F017E729FD";
+  send({ ...started, payload: { ...started.payload, id: oldId } });
+  send({ ...terminal, payload: { ...terminal.payload, id: oldId, text: "Earlier answer paragraph.\n\n".repeat(50) } });
+  const scroller = page.getByRole("main", { name: "Session content" });
+  await scroller.getByText("Earlier answer paragraph.", { exact: true }).first().waitFor();
+
+  const answerId = started.payload.id;
+  const paintCount = () => paints.filter(message => message.payload.id === answerId).length;
+  const settleFrames = () => page.evaluate(() => new Promise(resolve => {
+    requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  }));
+  send({ ...started, seq: 5 });
+  send({ ...delta, payload: { ...delta.payload, text: " " } });
+  await scroller.getByRole("heading", { name: started.payload.question }).waitFor({ state: "attached" });
+  await settleFrames();
+  assert.equal(paintCount(), 0);
+
+  await scroller.evaluate(node => { node.scrollTop = 0; });
+  await page.getByRole("button", { name: "Jump to latest" }).waitFor();
+  const token = "The first visible answer token.";
+  send({ ...delta, payload: { ...delta.payload, utf8Offset: 1, text: token } });
+  const answer = scroller.getByText(token, { exact: true });
+  await answer.waitFor({ state: "attached" });
+  assert.equal(await answer.evaluate(node => node.getBoundingClientRect().top >= node.closest("main").getBoundingClientRect().bottom), true);
+  await settleFrames();
+  assert.equal(paintCount(), 0);
+
+  await page.getByRole("button", { name: "Jump to latest" }).click();
+  for (let attempt = 0; attempt < 60 && !paintCount(); attempt++) await delay(50);
+  assert.equal(paintCount(), 1);
+  assert.equal(paints.find(message => message.payload.id === answerId).sessionId, snapshot.sessionId);
+  send({ ...terminal, seq: 6, payload: { ...terminal.payload, text: token } });
+  await scroller.getByRole("heading", { name: started.payload.question }).waitFor({ state: "detached" });
+  await page.getByRole("tab", { name: "Transcript" }).click();
+  await page.getByRole("tab", { name: "Answers" }).click();
+  await answer.waitFor();
+  await settleFrames();
+  assert.equal(paintCount(), 1);
+  console.log(`Chrome ${browser.version()} phone viewport: cursor paging, keyboard focus and tabs, light and dark accessibility scans, largest text width, and visible answer paint acknowledgments passed.`);
 } finally {
   await browser?.close();
   server.close();

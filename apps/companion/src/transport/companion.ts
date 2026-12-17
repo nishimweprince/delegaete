@@ -171,8 +171,7 @@ export class Companion {
 
   reportPaint(id: string) {
     const sessionId = this.view.activity.status?.id;
-    if (!this.canonical || !sessionId || this.socket?.readyState !== WebSocket.OPEN) return;
-    this.socket.send(JSON.stringify({ v: 1, type: "generation.paint", sessionId, payload: { id } } satisfies WireMessage));
+    return !!sessionId && this.canonical && this.send({ v: 1, type: "generation.paint", sessionId, payload: { id } });
   }
 
   disableAuto() {
@@ -224,7 +223,7 @@ export class Companion {
     if (type === "session.auto.disable") this.send({ ...ids, type, payload: {} });
   }
 
-  private send(command: Ask | Cancel | DisableAutomatic) {
+  private send(command: WireMessage) {
     if (this.socket?.readyState !== WebSocket.OPEN) return false;
     this.socket.send(JSON.stringify(command));
     return true;

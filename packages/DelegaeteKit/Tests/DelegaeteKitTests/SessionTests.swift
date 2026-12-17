@@ -7,7 +7,7 @@ import Persistence
 import Session
 import Testing
 
-private struct FixtureProvider: GenerationProvider {
+struct FixtureProvider: GenerationProvider {
     func capabilities(for model: ModelID) -> ModelCapabilities { ModelCapabilities() }
     func listModels() -> [ModelDescriptor] { [] }
     func stream(_ request: GenerationRequest) -> AsyncThrowingStream<GenerationEvent, Error> {

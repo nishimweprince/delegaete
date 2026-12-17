@@ -8,6 +8,8 @@ The targets are warmed cloud p50 ≤ 1.5 s and p95 ≤ 3 s, and local finalizati
 
 Use Session › Export Generation Timings after the run to export monotonic preparation, first-text, completion, and host-observed browser-paint acknowledgment durations. These are relative to generation start and contain no transcript or answer text. Use separately labeled audio and endpoint observations to measure the earlier stages. The paint acknowledgment includes the browser-to-Mac return trip.
 
+Keep the companion in the foreground on the Answers tab and follow the latest response during timing runs. The companion reports an answer after non-whitespace content enters the visible answer pane and the browser has had a rendering opportunity. The local Chrome fixture verifies that whitespace and offscreen content leave the sample unset, then scrolls the answer into view and checks for one acknowledgment. The HTTPS loopback test verifies that the Mac records the acknowledgment after first text.
+
 ## Synthetic local baseline
 
 Generate the two WAV fixtures and build the native bridge before running the probe. The model directory must contain the verified Whisper and Silero weights, as described in [the fixture instructions](../../fixtures/audio/README.md).

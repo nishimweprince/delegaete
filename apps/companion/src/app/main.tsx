@@ -113,6 +113,7 @@ function App() {
   const [jump, setJump] = useState(false);
   const client = useRef<Companion | null>(null);
   const scroller = useRef<HTMLElement | null>(null);
+  const paintTarget = useRef<HTMLDivElement | null>(null);
   const earlierButton = useRef<HTMLButtonElement | null>(null);
   const atTail = useRef(true);
   const lastPaint = useRef<string | null>(null);
@@ -145,21 +146,43 @@ function App() {
     }
   }, [activity, pane]);
 
-  const paintable = activity.active?.text.trim() ? activity.active.id :
-    activity.answers.at(-1)?.text.trim() ? activity.answers.at(-1)?.id : undefined;
+  const candidate = activity.active ?? activity.answers.at(-1);
+  const paintable = candidate?.text.trim() ? candidate.id : undefined;
+  const streaming = activity.active !== null;
   useEffect(() => {
-    if (pane !== "answers" || connection !== "online" || document.hidden || !paintable || lastPaint.current === paintable) return;
+    const node = paintTarget.current;
+    const viewport = scroller.current;
+    if (pane !== "answers" || connection !== "online" || !node || !viewport || !paintable || lastPaint.current === paintable) return;
+    let frame = 0;
     let inner = 0;
-    const frame = requestAnimationFrame(() => {
-      inner = requestAnimationFrame(() => {
-        if (!document.hidden) {
-          client.current?.reportPaint(paintable);
-          lastPaint.current = paintable;
-        }
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      cancelAnimationFrame(inner);
+      if (document.hidden || lastPaint.current === paintable) return;
+      frame = requestAnimationFrame(() => {
+        inner = requestAnimationFrame(() => {
+          const body = node.getBoundingClientRect();
+          const clip = viewport.getBoundingClientRect();
+          const visible = Math.min(body.bottom, clip.bottom, window.innerHeight) > Math.max(body.top, clip.top, 0)
+            && Math.min(body.right, clip.right, window.innerWidth) > Math.max(body.left, clip.left, 0);
+          if (!document.hidden && node.isConnected && visible && client.current?.reportPaint(paintable)) {
+            lastPaint.current = paintable;
+          }
+        });
       });
+    };
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) schedule();
     });
-    return () => { cancelAnimationFrame(frame); cancelAnimationFrame(inner); };
-  }, [pane, paintable, connection]);
+    observer.observe(node);
+    document.addEventListener("visibilitychange", schedule);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", schedule);
+      cancelAnimationFrame(frame);
+      cancelAnimationFrame(inner);
+    };
+  }, [pane, paintable, connection, streaming]);
 
   const ready = connection === "online" && (session?.state === "active" || session?.state === "paused");
   const finals = activity.finals.map((row) => ({ kind: "final" as const, start: row.startMs, key: row.id, row }));
@@ -247,12 +270,13 @@ function App() {
             {!activity.answers.length && !activity.active && <p className="empty-note">Ask a question or choose a finalized turn in the transcript.</p>}
             {activity.answers.map((answer) => <article className="answer" key={answer.id}>
               <h2>{answer.state === "completed" ? "Answer" : `Answer ${answer.state}`}</h2>
-              <Answer text={answer.text} />
+              <div ref={answer.id === paintable ? paintTarget : undefined}><Answer text={answer.text} /></div>
               {answer.error && <p className="error">{answer.error.message}</p>}
             </article>)}
             {activity.active && <article className="answer active-answer">
               <h2>{activity.active.question || "Answer in progress"}</h2>
-              {activity.active.text ? <Answer text={activity.active.text} /> : <p className="empty-note">Waiting for the model…</p>}
+              {activity.active.text ? <div ref={paintTarget}><Answer text={activity.active.text} /></div>
+                : <p className="empty-note">Waiting for the model…</p>}
             </article>}
           </Tabs.Content>
         </main>

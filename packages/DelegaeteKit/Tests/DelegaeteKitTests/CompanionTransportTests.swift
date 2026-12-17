@@ -1,6 +1,7 @@
 @testable import CompanionServer
 import Domain
 import Foundation
+import Generation
 import Persistence
 import Security
 import Session
@@ -37,7 +38,11 @@ func loopbackHTTPSPairingAndWebSocketResync() async throws {
     let store = try SessionStore(directory: directory.appending(path: "db"))
     let coordinator = SessionCoordinator(store: store)
     let id = try await coordinator.begin(SessionStart(profileName: "Loopback", configuration: "{}", consent: true,
-                                                      automatic: false, manualOnly: true, provider: "", model: ""))
+                                                      automatic: false, manualOnly: true, provider: "fixture", model: "fixture"),
+                                         provider: FixtureProvider()) { input in
+        PreparedGeneration(request: GenerationRequest(id: input.generationId, model: "fixture", instructions: [],
+                                                       input: [.text(input.question)], contextLimit: 8192, maxOutputTokens: 100))
+    }
     try await coordinator.transition(.active, sessionId: id)
     let pairing = Pairing()
     await pairing.setSession(id)
@@ -109,6 +114,28 @@ func loopbackHTTPSPairingAndWebSocketResync() async throws {
         #expect(try await next().type == "session.ready")
         try await coordinator.recordGap(.remote, startMs: 250, endMs: 750, reason: "source_reroute", sessionId: id)
         #expect(try await next().type == "transcript.gap")
+
+        let ask = try await coordinator.ask(.init(text: "How would you handle retries?"), sessionId: id)
+        let answerID = try #require(ask.generationId)
+        #expect(try await next().type == "generation.started")
+        var event = try await next()
+        if event.type == "generation.delta" { event = try await next() }
+        #expect(event.type == "generation.terminal")
+        let generation = try #require(await coordinator.generationTimings().first)
+        #expect(generation.id == answerID)
+        #expect(generation.observedBrowserPaintMs == nil)
+
+        let paint = SessionMessage(type: "generation.paint", sessionId: id, payload: .object(["id": .string(answerID.uuidString)]))
+        try await socket.send(.string(String(decoding: try JSONEncoder().encode(paint), as: UTF8.self)))
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        var observed = await coordinator.generationTimings().first?.observedBrowserPaintMs
+        while observed == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+            observed = await coordinator.generationTimings().first?.observedBrowserPaintMs
+        }
+        let elapsed = try #require(observed)
+        let firstText = try #require(generation.firstTextMs)
+        #expect(elapsed >= firstText)
         let grant = try #require(await pairing.devices().first)
         await pairing.revoke(grant.id)
         await #expect(throws: (any Error).self) { _ = try await socket.receive() }
