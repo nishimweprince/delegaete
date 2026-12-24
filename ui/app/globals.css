@@ -1,0 +1,46 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Google Sans Variable", system-ui, sans-serif;
+  --color-background: #fafbf7;
+  --color-foreground: #1e241d;
+  --color-muted: #eef2ec;
+  --color-muted-foreground: #515c51;
+  --color-border: #dce3d7;
+  --color-input: #cdd7ca;
+  --color-ring: #427052;
+  --color-primary: #253f31;
+  --color-primary-foreground: #fff;
+  --color-secondary: #e9f0e1;
+  --color-secondary-foreground: #253f31;
+  --color-accent: #e9f0e1;
+  --color-accent-foreground: #253f31;
+  --color-surface: #f4f6f2;
+  --color-destructive: #b3261e;
+}
+
+@layer base {
+  body {
+    @apply bg-background font-sans text-[14px] leading-normal font-normal text-foreground;
+    color-scheme: light;
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-4 outline-ring;
+  }
+}
+
+@utility shell {
+  width: min(1080px, calc(100% - 36px));
+  margin-inline: auto;
+
+  @media (width >= 640px) {
+    width: min(1080px, calc(100% - 72px));
+  }
+}
+
+@utility preview-stage {
+  background-color: var(--color-accent);
+  background-image: radial-gradient(#ccd9c4 1px, transparent 1px);
+  background-size: 17px 17px;
+}
