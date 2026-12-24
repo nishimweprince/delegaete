@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Pause, Play } from "lucide-react";
+import { IPhone } from "@/components/iphone";
 import { Button } from "@/components/ui/button";
 import { cn } from "cn";
 
@@ -123,7 +124,7 @@ export function SessionDemo() {
         />
       </div>
 
-      <div className="mt-8 grid gap-10 md:grid-cols-[minmax(0,1fr)_230px] md:gap-16">
+      <div className="mt-8 grid gap-10 md:grid-cols-[minmax(0,1fr)_260px] md:gap-16">
         <div>
           <h2 className="heading">On your Mac</h2>
           <ol className="mt-3 space-y-4">
@@ -154,22 +155,24 @@ function PhoneAnswer({ time }: { time: number }) {
   const [visible, pending] = answer ? wordsReached(answer.text, answer.start, answer.end, time) : ["", ""];
 
   return (
-    <div className="mt-3 flex min-h-[360px] w-full max-w-[230px] flex-col rounded-[30px] border-[5px] border-foreground px-4 pt-2 pb-4 leading-normal max-md:mx-auto">
-      <span aria-hidden="true" className="mx-auto h-4 w-14 rounded-full bg-foreground" />
-      {answer ? (
-        <>
-          <p className="mt-5 text-muted-foreground">{answer.question}</p>
-          <p className="mt-3">
-            {visible}{pending && <span className="invisible"> {pending}</span>}
-          </p>
-          <p className={cn("mt-auto border-t border-border pt-3 text-muted-foreground", pending && "invisible")}>
-            From your notes
-            <span className="block text-foreground">example-project.md</span>
-          </p>
-        </>
-      ) : (
-        <p className="mt-5 text-muted-foreground">Answers appear here after a question.</p>
-      )}
+    <div className="mt-3 flex justify-center">
+      <IPhone address="macbook.local">
+        <p className="flex justify-between"><span className="font-medium">Delegaete</span><span className="text-muted-foreground">Connected</span></p>
+        {answer ? (
+          <>
+            <p className="mt-4 text-muted-foreground">{answer.question}</p>
+            <p className="mt-3">
+              {visible}{pending && <span className="invisible"> {pending}</span>}
+            </p>
+            <p className={cn("mt-auto border-t border-border pt-2.5 text-muted-foreground", pending && "invisible")}>
+              From your notes
+              <span className="block text-foreground">example-project.md</span>
+            </p>
+          </>
+        ) : (
+          <p className="mt-4 text-muted-foreground">Answers appear here after a question.</p>
+        )}
+      </IPhone>
     </div>
   );
 }
