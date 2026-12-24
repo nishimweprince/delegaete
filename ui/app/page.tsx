@@ -24,18 +24,18 @@ export default function Home() {
           <BrandMark />
           Delegaete
         </a>
-        <nav aria-label="Main navigation" className="flex items-center gap-5 sm:gap-6">
+        <nav aria-label="Main navigation" className="flex items-center gap-5 text-[13px] sm:gap-6">
           <a href="#demo" className="underline-offset-4 hover:underline max-sm:hidden">Sample session</a>
           <a href="#features" className="underline-offset-4 hover:underline">Features</a>
           <Button asChild variant="outline"><a href="#setup">Get started</a></Button>
         </nav>
       </header>
       <main className="shell">
-        <section aria-labelledby="headline" className="split pt-10 pb-10 sm:pt-14 sm:pb-12">
-          <h1 id="headline" className="heading max-w-[24ch]">
+        <section aria-labelledby="headline" className="pt-10 pb-10 sm:pt-14 sm:pb-12">
+          <h1 id="headline" className="text-[32px] leading-tight font-medium tracking-[-0.03em] text-balance">
             Your notes, ready when the question comes.
           </h1>
-          <div>
+          <div className="mt-3">
             <p className="max-w-[60ch] text-pretty text-muted-foreground">
               Delegaete is an open-source Mac app for interview practice, and for interviews that permit AI assistance. It follows the conversation and finds answers in your own material.
             </p>
