@@ -3,8 +3,8 @@ import "@fontsource-variable/google-sans";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Delegaete — Interview workspace for Mac",
-  description: "Follow the conversation live, get answers grounded in your workspace, and keep everything in view on your phone.",
+  title: "Delegaete, an interview workspace for Mac",
+  description: "An open-source Mac app that follows your interview and finds answers in your own notes, with a live view on your phone.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

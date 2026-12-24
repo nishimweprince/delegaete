@@ -2,26 +2,30 @@
 
 @theme {
   --font-sans: "Google Sans Variable", system-ui, sans-serif;
-  --color-background: #fafbf7;
-  --color-foreground: #1e241d;
-  --color-muted: #eef2ec;
-  --color-muted-foreground: #515c51;
-  --color-border: #dce3d7;
-  --color-input: #cdd7ca;
-  --color-ring: #427052;
-  --color-primary: #253f31;
+  --color-background: #fff;
+  --color-foreground: #000;
+  --color-muted: #f4f4f5;
+  --color-muted-foreground: #5c5c61;
+  --color-border: #e2e2e5;
+  --color-input: #cfcfd4;
+  --color-ring: #000;
+  --color-primary: #000;
   --color-primary-foreground: #fff;
-  --color-secondary: #e9f0e1;
-  --color-secondary-foreground: #253f31;
-  --color-accent: #e9f0e1;
-  --color-accent-foreground: #253f31;
-  --color-surface: #f4f6f2;
+  --color-secondary: #f4f4f5;
+  --color-secondary-foreground: #000;
+  --color-accent: #f4f4f5;
+  --color-accent-foreground: #000;
   --color-destructive: #b3261e;
+  /* The user's own voice, after the macOS microphone indicator. */
+  --color-microphone: #ff8a00;
+  --color-microphone-text: #a85300;
+  /* Transcript words that have not been spoken yet. */
+  --color-upcoming: #76767b;
 }
 
 @layer base {
   body {
-    @apply bg-background font-sans text-[14px] leading-normal font-normal text-foreground;
+    @apply bg-background font-sans text-base leading-relaxed font-normal text-foreground;
     color-scheme: light;
   }
 
@@ -31,16 +35,14 @@
 }
 
 @utility shell {
-  width: min(1080px, calc(100% - 36px));
+  width: min(1120px, calc(100% - 36px));
   margin-inline: auto;
 
   @media (width >= 640px) {
-    width: min(1080px, calc(100% - 72px));
+    width: min(1120px, calc(100% - 72px));
   }
 }
 
-@utility preview-stage {
-  background-color: var(--color-accent);
-  background-image: radial-gradient(#ccd9c4 1px, transparent 1px);
-  background-size: 17px 17px;
+@utility section-title {
+  @apply text-3xl leading-tight font-medium tracking-[-0.03em] text-balance sm:text-4xl sm:leading-tight;
 }
