@@ -81,8 +81,8 @@ export function SessionDemo() {
 
   return (
     <div>
-      <div className="flex items-center gap-4">
-        <Button type="button" onClick={togglePlayback} className="w-32">
+      <div className="flex items-center gap-3">
+        <Button type="button" onClick={togglePlayback} className="w-28">
           {active ? <Pause aria-hidden="true" className="fill-current" /> : <Play aria-hidden="true" className="fill-current" />}
           {active ? "Pause" : "Play sample"}
         </Button>
@@ -91,14 +91,14 @@ export function SessionDemo() {
         </p>
       </div>
 
-      <div className="relative mt-6 rounded-md has-focus-visible:outline-2 has-focus-visible:outline-offset-4 has-focus-visible:outline-ring">
+      <div className="relative mt-4 rounded-md has-focus-visible:outline-2 has-focus-visible:outline-offset-4 has-focus-visible:outline-ring">
         {tracks.map(({ id, label, color }) => (
-          <div key={id} className="mb-3">
-            <p className="flex items-center gap-2 text-sm">
-              <span aria-hidden="true" className={cn("size-2 rounded-full", color)} />
+          <div key={id} className="mb-2">
+            <p className="flex items-center gap-2">
+              <span aria-hidden="true" className={cn("size-1.5 rounded-full", color)} />
               {label}
             </p>
-            <div aria-hidden="true" className="mt-1 flex h-16 items-center gap-px sm:h-20 sm:gap-[3px]">
+            <div aria-hidden="true" className="mt-1 flex h-10 items-center gap-px sm:h-12 sm:gap-0.5">
               {bars[id].map((height, index) => (
                 <span
                   key={index}
@@ -123,16 +123,16 @@ export function SessionDemo() {
         />
       </div>
 
-      <div className="mt-10 grid gap-12 md:grid-cols-[minmax(0,1fr)_300px] md:gap-16 lg:gap-28">
+      <div className="mt-8 grid gap-10 md:grid-cols-[minmax(0,1fr)_230px] md:gap-16">
         <div>
-          <h2 className="text-muted-foreground">On your Mac</h2>
-          <ol className="mt-4 space-y-6">
+          <h2 className="heading">On your Mac</h2>
+          <ol className="mt-3 space-y-4">
             {lines.map((line) => {
               const [spoken, upcoming] = wordsReached(line.text, line.start, line.end, time);
               return (
                 <li key={line.start}>
-                  <p className={cn("text-sm", line.track === "microphone" ? "text-microphone-text" : "text-foreground")}>{line.speaker}</p>
-                  <p className="mt-1 text-xl leading-snug text-pretty text-upcoming sm:text-2xl sm:leading-snug">
+                  <p className={line.track === "microphone" ? "text-microphone-text" : "text-muted-foreground"}>{line.speaker}</p>
+                  <p className="max-w-[60ch] text-pretty text-upcoming">
                     <span className="text-foreground">{spoken}</span>{spoken && upcoming ? " " : ""}{upcoming}
                   </p>
                 </li>
@@ -141,7 +141,7 @@ export function SessionDemo() {
           </ol>
         </div>
         <div>
-          <h2 className="text-muted-foreground">On your phone</h2>
+          <h2 className="heading">On your phone</h2>
           <PhoneAnswer time={time} />
         </div>
       </div>
@@ -154,21 +154,21 @@ function PhoneAnswer({ time }: { time: number }) {
   const [visible, pending] = answer ? wordsReached(answer.text, answer.start, answer.end, time) : ["", ""];
 
   return (
-    <div className="mt-4 flex min-h-[440px] w-full max-w-[300px] flex-col rounded-[40px] border-[7px] border-foreground px-5 pt-3 pb-6 max-md:mx-auto">
-      <span aria-hidden="true" className="mx-auto h-5 w-20 rounded-full bg-foreground" />
+    <div className="mt-3 flex min-h-[360px] w-full max-w-[230px] flex-col rounded-[30px] border-[5px] border-foreground px-4 pt-2 pb-4 leading-normal max-md:mx-auto">
+      <span aria-hidden="true" className="mx-auto h-4 w-14 rounded-full bg-foreground" />
       {answer ? (
         <>
-          <p className="mt-7 text-sm text-muted-foreground">{answer.question}</p>
-          <p className="mt-4 text-lg leading-snug">
+          <p className="mt-5 text-muted-foreground">{answer.question}</p>
+          <p className="mt-3">
             {visible}{pending && <span className="invisible"> {pending}</span>}
           </p>
-          <p className={cn("mt-auto border-t border-border pt-4 text-sm text-muted-foreground", pending && "invisible")}>
+          <p className={cn("mt-auto border-t border-border pt-3 text-muted-foreground", pending && "invisible")}>
             From your notes
             <span className="block text-foreground">example-project.md</span>
           </p>
         </>
       ) : (
-        <p className="mt-7 text-lg leading-snug text-muted-foreground">Answers appear here after a question.</p>
+        <p className="mt-5 text-muted-foreground">Answers appear here after a question.</p>
       )}
     </div>
   );

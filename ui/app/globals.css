@@ -25,7 +25,7 @@
 
 @layer base {
   body {
-    @apply bg-background font-sans text-base leading-relaxed font-normal text-foreground;
+    @apply bg-background font-sans text-sm leading-relaxed font-normal text-foreground;
     color-scheme: light;
   }
 
@@ -35,14 +35,18 @@
 }
 
 @utility shell {
-  width: min(1120px, calc(100% - 36px));
+  width: min(880px, calc(100% - 36px));
   margin-inline: auto;
 
   @media (width >= 640px) {
-    width: min(1120px, calc(100% - 72px));
+    width: min(880px, calc(100% - 72px));
   }
 }
 
-@utility section-title {
-  @apply text-3xl leading-tight font-medium tracking-[-0.03em] text-balance sm:text-4xl sm:leading-tight;
+@utility heading {
+  @apply text-base leading-snug font-medium text-balance;
+}
+
+@utility split {
+  @apply grid gap-x-10 gap-y-3 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)];
 }
